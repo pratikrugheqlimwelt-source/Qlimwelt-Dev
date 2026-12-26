@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { ArrowRight, CalendarDays, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
 import { BusinessOverviewContent } from "@/components/dashboard/pages/business-overview-page";
-import { Logo } from "@/components/marketing/logo";
+import { DashboardBrand } from "@/components/dashboard/shell/dashboard-brand";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { DEFAULT_FILTERS } from "@/types/carbon";
@@ -52,29 +52,37 @@ export function PreviewDashboard() {
     ["/dashboard/resources", t("decision.resourcesNav"), Layers2],
     ["/dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
     ["/dashboard/carbon-reporting", t("decision.carbonNav"), Factory],
+    ["/dashboard/data-collection", t("dashNav.dataCollection"), DatabaseZap],
     ["/dashboard/settings", t("dashNav.settings"), Settings2],
   ] as const;
 
-  return <div className="min-h-screen bg-[#f7f9f7] text-slate-900 lg:grid lg:grid-cols-[240px_1fr]">
-    <aside className="border-b border-[#dfe5e0] bg-white p-4 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
-      <Logo size="sm" />
-      <nav aria-label={t("decision.workspace")} className="mt-6 grid grid-cols-2 gap-1 lg:grid-cols-1">
+  return <div className="decision-dark min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+    <aside className="decision-chrome flex flex-col border-b p-5 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
+      <DashboardBrand href="/preview-dashboard" />
+      <nav aria-label={t("decision.workspace")} className="mt-7 grid grid-cols-2 gap-1.5 lg:grid-cols-1">
         {nav.map(([href, label, Icon]) => <Link key={href} href={href}
           aria-current={href === "/preview-dashboard" ? "page" : undefined}
-          className={"flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium " + (href === "/preview-dashboard" ? "bg-[#11502a] text-white" : "text-slate-700 hover:bg-[#ecf4ec]")}>
-          <Icon className="h-4 w-4 shrink-0" aria-hidden />{label}
+          className={"decision-nav flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium " + (href === "/preview-dashboard" ? "decision-nav-active" : "")}>
+          <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.75} aria-hidden />{label}
         </Link>)}
       </nav>
+      <div className="mt-6 hidden border-t border-border pt-4 lg:mt-auto lg:block">
+        <Link href="/dashboard/overview" className="decision-nav flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-medium">{locale === "de" ? "Zum Arbeitsbereich" : "Open workspace"}<ArrowRight className="ml-auto h-4 w-4" aria-hidden /></Link>
+      </div>
     </aside>
     <div className="min-w-0">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfe5e0] bg-white px-4 py-4 md:px-6">
-        <p className="text-sm font-medium">{locale === "de" ? "Vorschau / Geschäftsübersicht" : "Preview / Business overview"}</p>
-        <div className="flex items-center gap-3"><span className="rounded-lg border border-[#dfe5e0] px-3 py-1.5 text-xs">Nordwerk (demo) · FY 2026</span><LanguageToggle /></div>
+      <header className="decision-chrome flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-7">
+        <p className="text-sm font-medium text-[#c5cec4]">{locale === "de" ? "Vorschau / Geschäftsübersicht" : "Preview / Business overview"}</p>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="decision-secondary rounded-xl px-3.5 py-2 text-xs font-semibold">Nordwerk (demo)</span>
+          <span className="decision-secondary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"><CalendarDays className="h-4 w-4 text-[#9be476]" aria-hidden />FY 2026</span>
+          <LanguageToggle />
+        </div>
       </header>
-      <main className="mx-auto max-w-[1600px] space-y-4 p-4 md:p-6">
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+      <main className="mx-auto max-w-[1600px] space-y-4 p-4 md:p-7">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4b5033] bg-[#24271a] px-4 py-3 text-xs text-[#d6ddbd]">
           <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Weitere Seiten benötigen eine Anmeldung." : "Read-only preview · illustrative data only. Other pages require sign-in."}</p>
-          <Link href="/dashboard/overview" className="inline-flex items-center gap-1 font-semibold text-[#14562f] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
+          <Link href="/dashboard/overview" className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
         </div>
         <BusinessOverviewContent
           filteredActivities={activities}
