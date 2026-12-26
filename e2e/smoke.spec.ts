@@ -92,6 +92,27 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("link", {name:"Open Supplier Intelligence"})).toHaveAttribute("href","/preview-dashboard/suppliers");
   });
 
+  test("carbon preview keeps methods separate and exports the exact selected ledger", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link", {name:"Carbon & reporting",exact:true}).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/carbon-reporting$/);
+    await expect(page.getByRole("heading", {name:"Carbon & reporting"})).toBeVisible();
+    await expect(page.getByText("1,284 tCO₂e",{exact:true})).toBeVisible();
+    await page.getByLabel("Scope 2 accounting basis").selectOption("market_based");
+    await expect(page.getByText(/48 Scope 2 records use other methods/)).toBeVisible();
+    await expect(page.getByText("128.4 tCO₂e",{exact:true}).first()).toBeVisible();
+    await page.getByLabel("Scope 2 accounting basis").selectOption("location_based");
+    await page.getByRole("button",{name:"Inventory ledger",exact:true}).click();
+    await page.getByLabel("Search inventory").fill("Illustrative heat factor without source");
+    await expect(page.getByRole("rowheader",{name:/Illustrative heat factor without source/})).toBeVisible();
+    await page.getByRole("button",{name:"Reports & exports",exact:true}).click();
+    await expect(page.getByText("Illustrative demo — not company data")).toBeVisible();
+    const download=page.waitForEvent("download");
+    await page.getByRole("button",{name:"Download inventory CSV"}).click();
+    expect((await download).suggestedFilename()).toBe("qlimwelt-demo-carbon-all-years-location-based-inventory.csv");
+    await expect(page.getByRole("link",{name:"Add activity data"})).toHaveCount(0);
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

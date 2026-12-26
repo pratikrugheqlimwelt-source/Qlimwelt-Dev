@@ -203,7 +203,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality")) && "decision-dark")}>
+    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
       {mobileOpen && (
         <button
           type="button"

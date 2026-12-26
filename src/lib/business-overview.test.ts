@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, buildEnergyPortfolio, buildRiskPortfolio, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "./business-overview";
+import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, buildEnergyPortfolio, buildRiskPortfolio, buildCarbonPortfolio, carbonCsv, carbonInventoryCsv, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "./business-overview";
 import type { EmissionActivity, Facility, ReductionInitiative, Supplier, Vehicle } from "@/types/carbon";
 
 const initiative = (id: string, gross: number, operating: number, status: ReductionInitiative["status"], category = "Energy"): ReductionInitiative => ({
@@ -116,3 +116,27 @@ assert.equal(risk.rows[0].priority,"clear");
 assert.equal(risk.unknownFacilityRecords,1);
 assert.equal(buildRiskPortfolio([],[],[]).flaggedRecordedTonnes,null);
 console.log("Risk portfolio review tests passed.");
+
+const selection={year:"2026",facilityId:"all",scope:"all",basis:"location_based"} as const;
+const carbonRecords=[completeActivity,{...completeActivity,id:"market",method:"market_based",emissionFactorValue:.2},{...completeActivity,id:"direct",scope:"scope1",method:"fuel_based",category:"Stationary combustion",emissionFactorValue:.1},{...completeActivity,id:"invalid",activityValue:NaN},{...completeActivity,id:"previous",period:"2025-12"},{...completeActivity,id:"zero",activityValue:0,scope:"scope3",category:"Category 1",evidenceStatus:"pending",isEstimated:true},{...completeActivity,id:"other",method:"average_data"}] as EmissionActivity[];
+const cp=buildCarbonPortfolio(carbonRecords,[site],selection);
+assert.equal(cp.rows.length,4);
+assert.equal(cp.excludedBasis,2);
+assert.equal(cp.invalidCount,1);
+assert.equal(cp.verifiedCount,3);
+assert.equal(cp.estimatedCount,1);
+assert.equal(cp.total,.485);
+assert.equal(cp.scopeRows[2].tonnes,0);
+const mp=buildCarbonPortfolio(carbonRecords,[site],{...selection,basis:"market_based"});
+assert.ok(Math.abs((mp.total??0)-.3)<1e-12);
+assert.equal(mp.excludedBasis,3);
+assert.equal(buildCarbonPortfolio([],[],selection).total,null);
+assert.equal(buildCarbonPortfolio([completeActivity],[site],selection).scopeRows[2].tonnes,null);
+assert.equal(buildCarbonPortfolio(carbonRecords,[site],{...selection,facilityId:"missing"}).total,null);
+const csv=carbonInventoryCsv(cp,selection,"=Demo",true,"2026-12-26");
+assert.ok(csv.includes("ILLUSTRATIVE DEMO"));
+assert.ok(csv.includes("'=Demo"));
+assert.ok(csv.includes('"invalid"'));
+assert.ok(!csv.includes('"market"'));
+assert.equal(carbonCsv([["a,b",'a"b'," @cmd",-2,NaN]]),'\uFEFF"a,b","a""b","\' @cmd","-2",""');
+console.log("Carbon reporting accounting and CSV tests passed.");

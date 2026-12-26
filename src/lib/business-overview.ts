@@ -235,3 +235,62 @@ export function buildRiskPortfolio(activities: EmissionActivity[], suppliers: Su
     invalidCalculationCount:flagged.length-knownFlagged.length,facilityRows,
     unknownFacilityRecords:rows.filter(r=>r.facilityName===null).length};
 }
+
+/** A reporting selection keeps alternative Scope 2 accounting methods separate. This is recorded inventory, not a completeness claim. */
+export type CarbonBasis = "location_based" | "market_based" | "other";
+export type CarbonSelection = { year: string; facilityId: string; scope: string; basis: CarbonBasis };
+export const CARBON_SCOPES = ["scope1","scope2","scope3"] as const;
+export function buildCarbonPortfolio(activities: EmissionActivity[], facilities: Facility[], selection: CarbonSelection) {
+  const scoped = activities.filter(a=>(selection.year==="all"||a.period?.startsWith(selection.year+"-")) &&
+    (selection.facilityId==="all"||a.facilityId===selection.facilityId) && (selection.scope==="all"||a.scope===selection.scope));
+  const isBasis=(a:EmissionActivity)=>a.scope!=="scope2"||(selection.basis==="other"?a.method!=="location_based"&&a.method!=="market_based":a.method===selection.basis);
+  const selected=scoped.filter(isBasis);
+  const risk=buildRiskPortfolio(selected,[],facilities);
+  const rows=risk.rows.map(row=>({...row,tonnes:CARBON_SCOPES.includes(row.activity.scope)?row.tonnes:null}));
+  const valid=rows.filter(r=>r.tonnes!==null);
+  const sum=(entries:typeof rows)=>entries.some(r=>r.tonnes!==null)?entries.reduce((s,r)=>s+(r.tonnes??0),0):null;
+  const scopeRows=CARBON_SCOPES.map(scope=>{
+    const records=rows.filter(r=>r.activity.scope===scope);
+    return {scope,records:records.length,calculated:records.filter(r=>r.tonnes!==null).length,tonnes:sum(records)};
+  });
+  const grouped=(key:(r:typeof rows[number])=>string)=>{
+    const groups=new Map<string,typeof rows>();
+    for(const r of rows){const k=key(r);groups.set(k,[...(groups.get(k)??[]),r]);}
+    return [...groups].map(([name,records])=>({name,records:records.length,tonnes:sum(records)}));
+  };
+  const categories=grouped(r=>r.activity.category?.trim()||"(Uncategorized)").sort((a,b)=>(b.tonnes??-1)-(a.tonnes??-1));
+  const facilityNameMap=new Map(facilities.map(f=>[f.id,f.name]));
+  const byFacility=grouped(r=>r.activity.facilityId||"(Unassigned facility)").map(r=>({...r,id:r.name,name:facilityNameMap.get(r.name)??("Unassigned / "+r.name)})).sort((a,b)=>(b.tonnes??-1)-(a.tonnes??-1));
+  const monthly=grouped(r=>r.activity.period).filter(r=>/^\d{4}-(0[1-9]|1[0-2])$/.test(r.name)).sort((a,b)=>a.name.localeCompare(b.name));
+  return {rows,total:sum(rows),scopeRows,categories,byFacility,monthly,
+    excludedBasis:scoped.length-selected.length,
+    scope2Available:scoped.filter(a=>a.scope==="scope2").length,
+    invalidCount:rows.length-valid.length,
+    unallocatedPeriod:rows.filter(r=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.activity.period)).length,
+    verifiedCount:rows.filter(r=>r.activity.evidenceStatus==="verified").length,
+    estimatedCount:rows.filter(r=>r.activity.isEstimated).length,
+    qualityReviewCount:rows.filter(r=>r.flags.length>0).length,
+  };
+}
+
+/** CSV escapes spreadsheet formulas on untrusted text while retaining actual numeric cells. */
+export function carbonCsv(rows: (string | number | null | undefined)[][]) {
+  const cell=(v:string|number|null|undefined)=>{
+    if(v===null||v===undefined||typeof v==="number"&&!Number.isFinite(v))return '""';
+    const raw=typeof v==="string"&&/^[\s\uFEFF]*[=+\-@]/.test(v)?"'"+v:String(v);
+    return '"'+raw.replace(/"/g,'""')+'"';
+  };
+  return "\uFEFF"+rows.map(row=>row.map(cell).join(",")).join("\r\n");
+}
+
+export function carbonInventoryCsv(portfolio:ReturnType<typeof buildCarbonPortfolio>, selection:CarbonSelection, company:string, demo:boolean, generatedAt:string) {
+  return carbonCsv([
+    ["Qlimwelt recorded inventory",demo?"ILLUSTRATIVE DEMO — NOT COMPANY DATA":"UNVERIFIED INVENTORY EXPORT"],
+    ["Company",company],["Generated UTC",generatedAt],["Year filter",selection.year],["Facility filter",selection.facilityId],
+    ["Scope filter",selection.scope],["Scope 2 basis",selection.basis],["Other Scope 2 records excluded",portfolio.excludedBasis],
+    ["Invalid calculation records excluded from totals",portfolio.invalidCount],
+    ["Note","Recorded activities only; alternative methods, master-data totals, and unrecorded sources not included. Not an assurance or compliance statement."],
+    ["Record ID","Period","Facility","Facility ID","Country","Scope","Category","Source","Activity quantity","Activity unit","Factor ID","Factor value","Factor unit","Factor source","Factor year","Conversion factor","Method","Recorded tCO2e","Evidence status","Quality score","Estimated","Review flags"],
+    ...portfolio.rows.map(r=>{const a=r.activity;return [a.id,a.period,r.facilityName,a.facilityId,a.country,a.scope,a.category,a.source,a.activityValue,a.activityUnit,a.emissionFactorId,a.emissionFactorValue,a.emissionFactorUnit,a.emissionFactorSource,a.emissionFactorYear,a.conversionFactor,a.method,r.tonnes,a.evidenceStatus,r.quality,a.isEstimated?"yes":"no",r.flags.join("; ")];})
+  ]);
+}

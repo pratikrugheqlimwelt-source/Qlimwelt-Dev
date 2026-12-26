@@ -40,6 +40,7 @@ type BusinessOverviewContentProps = {
   opportunitiesHref?: string;
   suppliersHref?: string;
   riskHref?: string;
+  carbonHref?: string;
   isBlankWorkspace?: boolean;
   loading?: boolean;
   saving?: boolean;
@@ -69,7 +70,7 @@ export function BusinessOverviewPage() {
 export function BusinessOverviewContent({
   filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
   loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
-  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers", riskHref = "/dashboard/risk-monitor",
+  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers", riskHref = "/dashboard/risk-monitor", carbonHref,
 }: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
 
@@ -114,7 +115,7 @@ export function BusinessOverviewContent({
           <h1 className="text-[clamp(1.85rem,3vw,2.5rem)] font-semibold tracking-[-0.045em] text-white">{t("decision.title")}</h1>
           <p className="mt-1 text-sm text-[#aeb9ae]">{t("decision.subtitle")}</p>
         </div>
-        <Link href="/dashboard/reports" className="decision-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">
+        <Link href={carbonHref??"/dashboard/reports"} className="decision-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">
           <FileText className="h-4 w-4" /> {t("decision.reports")}
         </Link>
       </div>
@@ -136,7 +137,7 @@ export function BusinessOverviewContent({
         <Kpi label={t("decision.savings")} value={money(result.estimatedAnnualSavings)} detail={t("decision.savingsDetail")} icon={Coins} highlight />
         <Kpi label={t("decision.realized")} value="—" detail={t("decision.realizedDetail", { count: result.completedCount })} icon={CircleCheck} />
         <Kpi label={t("decision.supplierReview")} value={number.format(result.suppliersToReview.length)} detail={t("decision.supplierReviewDetail")} icon={ShieldAlert} warning={result.suppliersToReview.length > 0} />
-        <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(totalTCO2e) + " tCO₂e" : "—"} detail={t("decision.footprintDetail")} icon={Leaf} />
+        <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(totalTCO2e) + " tCO₂e" : "—"} detail={locale==="de"?"Erfasste Emissionen · alternative Scope-2-Methoden können enthalten sein":"Recorded emissions · may include alternative Scope 2 methods"} icon={Leaf} />
       </div>
 
       <div className="decision-insight flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center">
@@ -161,7 +162,7 @@ export function BusinessOverviewContent({
         <section className={panel}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div><h2 className="text-lg font-semibold">{t("decision.emissionsTrend")}</h2><p className="mt-1 text-sm text-[#a3ada5]">{t("decision.trendNote")}</p></div>
-            <Link href="/dashboard/emissions" className={linkStyle}>{t("decision.viewInventory")} <ArrowRight className="h-4 w-4" /></Link>
+            <Link href={carbonHref??"/dashboard/emissions"} className={linkStyle}>{t("decision.viewInventory")} <ArrowRight className="h-4 w-4" /></Link>
           </div>
           {trend.length ? (
             <div className="mt-5 h-[230px] min-w-0" aria-label={t("decision.emissionsTrend")}>
