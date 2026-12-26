@@ -1,207 +1,58 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { chatCompletion, getLlmConfig, type LlmMessage } from "@/lib/llm/client";
-import {
-  buildCarbonSystemPrompt,
-  CARBON_FEW_SHOTS,
-  retrieveRelevantActivities,
-  type CarbonChatContext,
-} from "@/lib/llm/carbon-prompt";
-import { activityToCalculation, sumByScope, sumEmissionsTCO2e } from "@/lib/calculations/engine";
-import { mapActivity } from "@/services/carbon/mappers";
-import { deriveClimateInsights } from "@/lib/climate-insights";
-import type { EmissionActivity } from "@/types/carbon";
+import { requireCompanyAuth } from "@/lib/export/auth";
+import { buildQaiAnswer, classifyQaiQuestion, defaultQaiSelection, qaiAnswerText } from "@/lib/qai-decision";
+import { mapActivity, mapFacility, mapSupplier, mapInitiative } from "@/services/carbon/mappers";
 
-const bodySchema = z.object({
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().min(1).max(4000),
-      })
-    )
-    .min(1)
-    .max(24),
+const status={configured:true,provider:"qlimwelt-rules",model:"decision-intelligence-v1",tunedFor:"Recorded business decisions; no external LLM"};
+const bodySchema=z.object({
+  messages:z.array(z.object({role:z.enum(["user","assistant"]),content:z.string().min(1).max(4000)})).min(1).max(24),
+  locale:z.enum(["en","de"]).optional(),
+  selection:z.object({year:z.string().regex(/^(all|\d{4})$/),facilityId:z.string().min(1).max(100),basis:z.enum(["location_based","market_based","other"])}).optional(),
 });
+const reply=(content:string)=>NextResponse.json({...status,message:{role:"assistant",content}}, {headers:{"Cache-Control":"no-store"}});
+export async function GET(){return NextResponse.json(status,{headers:{"Cache-Control":"no-store"}});}
 
-function emptyContext(): CarbonChatContext {
-  return {
-    companyName: "Your company",
-    period: "all",
-    totalTCO2e: 0,
-    scope1: 0,
-    scope2: 0,
-    scope3: 0,
-    activityCount: 0,
-    topCategories: [],
-    facilities: [],
-    insights: [],
-    relevantActivities: [],
-  };
-}
-
-export async function GET() {
-  const cfg = getLlmConfig();
-  return NextResponse.json({
-    configured: cfg.configured,
-    provider: cfg.provider,
-    model: cfg.model,
-    tunedFor: "corporate GHG Scope 1–3 / carbon footprinting",
-    hint:
-      cfg.provider === "ollama"
-        ? "Free local Ollama — create tuned model: ollama create qlimwelt-carbon -f ollama/Modelfile"
-        : cfg.provider === "groq"
-          ? "Free Groq tier (no credit card) with Qlimwelt carbon consultant prompt"
-          : cfg.configured
-            ? "OpenAI-compatible endpoint with carbon consultant prompt"
-            : "Add free Groq key (console.groq.com) on Vercel, or run free Ollama locally",
-  });
-}
-
-export async function POST(request: NextRequest) {
-  const cfg = getLlmConfig();
-  if (!cfg.configured) {
-    return NextResponse.json(
-      {
-        error:
-          "No free LLM configured. Locally: run Ollama. On Vercel: add GROQ_API_KEY from the free Groq tier (console.groq.com — no credit card).",
-      },
-      { status: 503 }
-    );
-  }
-
-  let json: unknown;
-  try {
-    json = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
-  }
-
-  const parsed = bodySchema.safeParse(json);
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid messages payload." }, { status: 400 });
-  }
-
-  const lastUser =
-    [...parsed.data.messages].reverse().find((m) => m.role === "user")?.content ?? "";
-
-  let context = emptyContext();
-  let activities: EmissionActivity[] = [];
-
-  try {
-    const supabase = await createServerSupabaseClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (user) {
-      const { data: membership } = await supabase
-        .from("company_members")
-        .select("company_id")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      if (membership?.company_id) {
-        const companyId = membership.company_id as string;
-        const [{ data: company }, { data: actData }, { data: settings }, { data: facData }] =
-          await Promise.all([
-            supabase.from("companies").select("name, industry").eq("id", companyId).maybeSingle(),
-            supabase.from("emission_activities").select("*").eq("company_id", companyId).limit(800),
-            supabase
-              .from("company_settings")
-              .select("carbon_price_per_tonne")
-              .eq("company_id", companyId)
-              .maybeSingle(),
-            supabase.from("facilities").select("id, name").eq("company_id", companyId),
-          ]);
-
-        activities = (actData ?? []).map((r) => mapActivity(r as Record<string, unknown>)) as EmissionActivity[];
-        const total = sumEmissionsTCO2e(activities);
-        const scopes = sumByScope(activities);
-
-        const byCat = new Map<string, number>();
-        const byFac = new Map<string, number>();
-        for (const a of activities) {
-          const t = activityToCalculation(a).emissionsTCO2e;
-          byCat.set(a.category, (byCat.get(a.category) ?? 0) + t);
-          byFac.set(a.facilityId, (byFac.get(a.facilityId) ?? 0) + t);
-        }
-
-        const facName = new Map((facData ?? []).map((f) => [String(f.id), String(f.name)]));
-        const topCategories = [...byCat.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 8)
-          .map(([category, tCO2e]) => ({
-            category,
-            tCO2e,
-            sharePct: total > 0 ? (tCO2e / total) * 100 : 0,
-          }));
-
-        const facilities = [...byFac.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 8)
-          .map(([id, tCO2e]) => ({
-            name: facName.get(id) ?? id,
-            tCO2e,
-          }));
-
-        const insights = deriveClimateInsights(
-          activities,
-          [],
-          Number(settings?.carbon_price_per_tonne ?? 85)
-        ).map((i) => `${i.title}: ${i.what}`);
-
-        context = {
-          companyName: company?.name ?? "Your company",
-          industry: company?.industry ?? undefined,
-          period: "all",
-          totalTCO2e: total,
-          scope1: scopes.scope1,
-          scope2: scopes.scope2,
-          scope3: scopes.scope3,
-          activityCount: activities.length,
-          topCategories,
-          facilities,
-          insights,
-          relevantActivities: retrieveRelevantActivities(activities, lastUser, 12),
-        };
-      }
+export async function POST(request:NextRequest){
+  let json:unknown;
+  try{json=await request.json();}catch{return NextResponse.json({error:"Invalid JSON body."},{status:400});}
+  const parsed=bodySchema.safeParse(json);
+  if(!parsed.success)return NextResponse.json({error:"Invalid messages payload."},{status:400});
+  const question=parsed.data.messages.slice().reverse().find(m=>m.role==="user")?.content;
+  if(!question)return NextResponse.json({error:"A question is required."},{status:400});
+  const de=parsed.data.locale==="de";
+  try{
+    const auth=await requireCompanyAuth();
+    if(!auth.ok){
+      if(auth.response.status===401)return reply(de?"Keine Arbeitsbereichsdaten verfügbar. Melden Sie sich an oder öffnen Sie die öffentliche QAI-Beispielvorschau.":"No workspace records are available without sign-in. Sign in or open the public QAI sample preview.");
+      return auth.response;
     }
-  } catch {
-    // Continue without inventory (marketing / missing tables)
-  }
-
-  // If not authenticated / no DB, still attach empty relevant list
-  if (!context.relevantActivities.length && activities.length) {
-    context.relevantActivities = retrieveRelevantActivities(activities, lastUser, 12);
-  }
-
-  const llmMessages: LlmMessage[] = [
-    { role: "system", content: buildCarbonSystemPrompt(context) },
-    ...CARBON_FEW_SHOTS,
-    ...parsed.data.messages.map((m) => ({
-      role: m.role as "user" | "assistant",
-      content: m.content,
-    })),
-  ];
-
-  try {
-    // Lower temperature for factual carbon / scope answers
-    const result = await chatCompletion(llmMessages, { temperature: 0.35, maxTokens: 1100 });
-    return NextResponse.json({
-      message: { role: "assistant", content: result.content },
-      provider: result.provider,
-      model: result.model,
-      contextUsed: {
-        companyName: context.companyName,
-        activityCount: context.activityCount,
-        totalTCO2e: context.totalTCO2e,
-        relevantRows: context.relevantActivities.length,
-      },
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "LLM request failed." },
-      { status: 502 }
-    );
+    const {supabase,companyId}=auth.ctx;
+    // Page company-scoped records rather than silently truncating the workspace.
+    // Fail closed on an error or configured limit: never calculate from an unknown partial inventory.
+    async function rows(table:string){
+      const result:Record<string,unknown>[]=[];
+      for(let offset=0;offset<=10000;offset+=500){
+        const {data,error}=await supabase.from(table).select("*").eq("company_id",companyId).order("id").range(offset,offset+499);
+        if(error||!data)throw new Error("Unable to read workspace records.");
+        result.push(...data as Record<string,unknown>[]);
+        if(result.length>10000)throw new Error("Workspace exceeds analysis limit.");
+        if(data.length<500)return result;
+      }
+      throw new Error("Workspace exceeds analysis limit.");
+    }
+    const [activityRows,facilityRows,supplierRows,initiativeRows,settings]=await Promise.all([
+      rows("emission_activities"),rows("facilities"),rows("suppliers"),rows("reduction_initiatives"),
+      supabase.from("company_settings").select("seeded_at").eq("company_id",companyId).maybeSingle(),
+    ]);
+    if(settings.error)throw new Error("Unable to determine sample-data status.");
+    const input={activities:activityRows.map(mapActivity),facilities:facilityRows.map(mapFacility),suppliers:supplierRows.map(mapSupplier),initiatives:initiativeRows.map(mapInitiative)};
+    const selection=parsed.data.selection??defaultQaiSelection;
+    if(selection.facilityId!=="all"&&!input.facilities.some(f=>f.id===selection.facilityId))return NextResponse.json({error:"Invalid facility selection."},{status:400});
+    const answer=buildQaiAnswer(input,selection,classifyQaiQuestion(question,selection),parsed.data.locale??"en");
+    const source=settings.data?.seeded_at?(de?"Arbeitsbereich enthält Beispieldaten.":"Workspace contains sample data."):(de?"Erfasste Arbeitsbereichsdaten.":"Recorded workspace data.");
+    return reply(source+"\n\n"+qaiAnswerText(answer));
+  }catch{
+    return NextResponse.json({error:de?"Arbeitsbereichsdaten konnten nicht vollständig geladen werden. Nutzen Sie die QAI-Ansicht.":"Workspace records could not be read completely. Use the QAI dashboard view to review loaded records."},{status:503,headers:{"Cache-Control":"no-store"}});
   }
 }

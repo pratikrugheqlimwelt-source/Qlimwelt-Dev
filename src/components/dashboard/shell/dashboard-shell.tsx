@@ -53,6 +53,7 @@ const NAV_GROUP_DEFS = [
       { href: "/dashboard/resources", labelKey: "decision.resourcesNav", icon: Layers2 },
       { href: "/dashboard/risk-monitor", labelKey: "decision.riskMonitor", icon: ShieldAlert },
       { href: "/dashboard/carbon-reporting", labelKey: "decision.carbonNav", icon: Factory },
+      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
     ],
   },
   {
@@ -72,7 +73,6 @@ const NAV_GROUP_DEFS = [
       { href: "/dashboard/assessments", labelKey: "dashNav.assessments", icon: ListChecks },
       { href: "/dashboard/products", labelKey: "dashNav.products", icon: Package },
       { href: "/dashboard/connected-systems", labelKey: "dashNav.connectedSystems", icon: Plug },
-      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
       { href: "/dashboard/targets", labelKey: "dashNav.targets", icon: Milestone },
       { href: "/dashboard/reports", labelKey: "dashNav.reports", icon: FileChartColumn },
       { href: "/dashboard/compliance", labelKey: "dashNav.compliance", icon: Scale },
@@ -150,7 +150,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         label: t(g.labelKey),
         items: g.items.map((item) => ({
           href: item.href,
-          label: item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
+          label: item.labelKey==="dashNav.climateIntelligence"?"QAI":item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
           icon: item.icon,
         })),
       })),
@@ -203,7 +203,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
+    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || isActive("/dashboard/climate-intelligence") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
       {mobileOpen && (
         <button
           type="button"
@@ -499,7 +499,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <CalculationDrawer />
-      <QlimAiFloatingChat />
+      {!isActive("/dashboard/climate-intelligence") && <QlimAiFloatingChat /> }
     </div>
   );
 }

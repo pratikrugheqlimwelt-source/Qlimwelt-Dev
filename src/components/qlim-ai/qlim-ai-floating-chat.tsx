@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import { QlimAiChat } from "@/components/qlim-ai/qlim-ai-chat";
-import { useT } from "@/components/i18n/locale-provider";
+import { useLocale, useT } from "@/components/i18n/locale-provider";
 import { QAI_OPEN_EVENT } from "@/lib/connected-systems/client-api";
 import { cn } from "@/lib/utils";
 
@@ -15,6 +15,7 @@ type QlimAiFloatingChatProps = {
 /** Floating Qlimwelt mark launcher — expands into the interactive Qlim AI chat. */
 export function QlimAiFloatingChat({ className }: QlimAiFloatingChatProps) {
   const t = useT();
+  const { locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [draftPrompt, setDraftPrompt] = useState<string | undefined>();
 
@@ -22,10 +23,10 @@ export function QlimAiFloatingChat({ className }: QlimAiFloatingChatProps) {
     () => [
       {
         role: "assistant" as const,
-        content: t("climatePage.welcomeContent"),
+        content: locale==="de"?"QAI fasst erfasste Einsparmöglichkeiten, Lieferantenqualität, Prüfhinweise, Energie und Emissionen zusammen. Keine Prognosen oder automatischen Änderungen.":"QAI summarizes recorded savings opportunities, supplier quality, review flags, energy and emissions. No forecasts or automatic changes.",
       },
     ],
-    [t]
+    [locale]
   );
 
   useEffect(() => {
