@@ -1,2 +1,5 @@
-import { OverviewPage } from "@/components/dashboard/pages/overview-page";
-export default function Page() { return <OverviewPage />; }
+import { BusinessOverviewPage } from "@/components/dashboard/pages/business-overview-page";
+
+export default function Page() {
+  return <BusinessOverviewPage />;
+}
