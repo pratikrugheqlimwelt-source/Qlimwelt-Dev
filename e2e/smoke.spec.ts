@@ -1,6 +1,14 @@
 import { test, expect } from "@playwright/test";
 
 test.describe("Qlimwelt smoke", () => {
+  test("read-only dashboard preview renders synthetic data without login", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await expect(page.getByRole("heading", { name: "Business overview" })).toBeVisible();
+    await expect(page.getByText("Read-only preview · illustrative data only. Other pages require sign-in.")).toBeVisible();
+    await expect(page.getByText("€184,500", { exact: true })).toBeVisible();
+    await expect(page.getByText("1,284 tCO₂e", { exact: true })).toBeVisible();
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

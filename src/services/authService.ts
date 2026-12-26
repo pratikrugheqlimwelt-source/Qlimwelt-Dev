@@ -1,10 +1,10 @@
 import { createClient, isSupabaseConfigured } from "@/lib/supabase";
 
 function getOAuthRedirectOrigin(): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
-  if (configured) return configured;
+  // The browser must receive the PKCE callback on the same origin that initiated sign-in.
+  // Supabase still enforces its configured redirect allowlist.
   if (typeof window !== "undefined") return window.location.origin;
-  return "";
+  return process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "";
 }
 
 export async function signInWithGoogle(redirectPath?: string) {

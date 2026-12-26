@@ -9,6 +9,7 @@ import { useLocale } from "@/components/i18n/locale-provider";
 import { activityToCalculation } from "@/lib/calculations/engine";
 import { buildBusinessOverview, formatBusinessEuro } from "@/lib/business-overview";
 import { DEFAULT_FILTERS } from "@/types/carbon";
+import type { DashboardFilters, EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
 import type { LucideIcon } from "lucide-react";
 
 const panel = "min-w-0 rounded-xl border border-[#dfe5e0] bg-white p-5 shadow-sm shadow-slate-900/[0.02]";
@@ -27,12 +28,43 @@ function Kpi({ label, value, detail, icon: Icon }: { label: string; value: strin
   );
 }
 
+type BusinessOverviewContentProps = {
+  filteredActivities: EmissionActivity[];
+  suppliers: Supplier[];
+  reductionInitiatives: ReductionInitiative[];
+  totalTCO2e: number;
+  filters: DashboardFilters;
+  isBlankWorkspace?: boolean;
+  loading?: boolean;
+  saving?: boolean;
+  onResetFilters?: () => void;
+  onLoadSampleData?: () => Promise<void>;
+};
+
 export function BusinessOverviewPage() {
+  const dashboard = useDashboard();
+  const isBlankWorkspace = !dashboard.activities.length && !dashboard.suppliers.length &&
+    !dashboard.reductionInitiatives.length && !dashboard.facilities.length && !dashboard.vehicles.length && !dashboard.assessments.length;
+  return <BusinessOverviewContent
+    filteredActivities={dashboard.filteredActivities}
+    suppliers={dashboard.suppliers}
+    reductionInitiatives={dashboard.reductionInitiatives}
+    totalTCO2e={dashboard.metrics.totalTCO2e}
+    filters={dashboard.filters}
+    loading={dashboard.loading}
+    saving={dashboard.saving}
+    isBlankWorkspace={isBlankWorkspace}
+    onResetFilters={() => dashboard.setFilters(DEFAULT_FILTERS)}
+    onLoadSampleData={dashboard.loadSampleData}
+  />;
+}
+
+/** Shared presentation for the authenticated overview and the synthetic, read-only preview. */
+export function BusinessOverviewContent({
+  filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
+  loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
+}: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
-  const {
-    activities, filteredActivities, suppliers, reductionInitiatives, metrics, filters, setFilters,
-    loading, saving, loadSampleData, facilities, vehicles, assessments,
-  } = useDashboard();
 
   const result = useMemo(() => buildBusinessOverview(reductionInitiatives, suppliers, filteredActivities),
     [reductionInitiatives, suppliers, filteredActivities]);
@@ -50,8 +82,6 @@ export function BusinessOverviewPage() {
   const money = (value: number) => formatBusinessEuro(value, locale);
   const count = result.opportunities.length;
   const filterActive = Object.values(filters).some((value) => value !== "all");
-  const isBlankWorkspace = !activities.length && !suppliers.length && !reductionInitiatives.length &&
-    !facilities.length && !vehicles.length && !assessments.length;
   const largestCategory = result.savingsByCategory[0]?.value ?? 0;
   const formatPeriod = (period: string) => {
     const date = new Date(period + "-01T00:00:00Z");
@@ -94,7 +124,7 @@ export function BusinessOverviewPage() {
           </div>
           <div className="flex flex-wrap gap-3">
             <Link href="/dashboard/data-collection" className={linkStyle}>{t("decision.addData")} <ArrowRight className="h-4 w-4" /></Link>
-            <button type="button" disabled={saving} onClick={() => void loadSampleData()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50">{t("overview.loadSampleData")}</button>
+            <button type="button" disabled={saving || !onLoadSampleData} onClick={() => void onLoadSampleData?.()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium disabled:opacity-50">{t("overview.loadSampleData")}</button>
           </div>
         </div>
       )}
@@ -103,12 +133,12 @@ export function BusinessOverviewPage() {
         <Kpi label={t("decision.savings")} value={money(result.estimatedAnnualSavings)} detail={t("decision.savingsDetail")} icon={Coins} />
         <Kpi label={t("decision.realized")} value="—" detail={t("decision.realizedDetail", { count: result.completedCount })} icon={CircleCheck} />
         <Kpi label={t("decision.supplierReview")} value={number.format(result.suppliersToReview.length)} detail={t("decision.supplierReviewDetail")} icon={ShieldAlert} />
-        <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(metrics.totalTCO2e) + " tCO₂e" : "—"} detail={t("decision.footprintDetail")} icon={Leaf} />
+        <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(totalTCO2e) + " tCO₂e" : "—"} detail={t("decision.footprintDetail")} icon={Leaf} />
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
         <p>{t("decision.filterScope")}</p>
-        {filterActive && <button type="button" onClick={() => setFilters(DEFAULT_FILTERS)} className={linkStyle}>{t("decision.clearFilters")}</button>}
+        {filterActive && onResetFilters && <button type="button" onClick={onResetFilters} className={linkStyle}>{t("decision.clearFilters")}</button>}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
