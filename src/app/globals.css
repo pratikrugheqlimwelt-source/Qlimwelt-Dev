@@ -639,3 +639,8 @@ a.decision-secondary:hover, button.decision-secondary:hover {
 }
 /* Preserve legibility of legacy portal dialogs and non-overview light content. */
 .decision-shell:not(.decision-dark) { color-scheme: light; }
+
+/* Shared decision workspace form controls. */
+.decision-dark .decision-field { background: #151a17; color: #eff4ed; border-color: #3b443c; }
+.decision-dark .decision-field::placeholder { color: #97a39a; }
+.decision-dark .decision-field:focus-visible { outline: 2px solid #82d953; outline-offset: 2px; }

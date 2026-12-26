@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildBusinessOverview, formatBusinessEuro } from "./business-overview";
+import { buildBusinessOverview, buildOpportunityPortfolio, formatBusinessEuro } from "./business-overview";
 import type { EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
 
 const initiative = (id: string, gross: number, operating: number, status: ReductionInitiative["status"], category = "Energy"): ReductionInitiative => ({
@@ -32,3 +32,23 @@ assert.deepEqual(result.unverifiedRecords.map((item) => item.id), ["estimated"])
 assert.equal(buildBusinessOverview([], [], []).estimatedAnnualSavings, 0);
 assert.ok(formatBusinessEuro(1000, "de").includes("€"));
 console.log("Business overview calculation tests passed.");
+
+const portfolio = buildOpportunityPortfolio([
+  { ...initiative("first", 1200, 200, "planned"), implementationCost: 500 },
+  { ...initiative("second", 500, 1500, "in_progress"), implementationCost: 800 },
+  { ...initiative("finished", 9000, 200, "completed"), implementationCost: 1000 },
+  { ...initiative("no-carbon", 100, 0, "planned"), annualEmissionReductionTCO2e: 0, implementationCost: 0 },
+]);
+assert.equal(portfolio.estimatedAnnualSavings, 1100);
+assert.equal(portfolio.implementationCost, 500);
+assert.equal(portfolio.annualReduction, 10);
+assert.equal(portfolio.openCount, 3);
+assert.equal(portfolio.rows[0].paybackYears, 0.5);
+assert.equal(portfolio.rows[1].paybackYears, null);
+assert.equal(portfolio.rows[3].costPerTonne, null);
+assert.equal(portfolio.rows[3].paybackYears, 0);
+assert.equal(portfolio.completedCount, 1);
+const invalidPortfolio = buildOpportunityPortfolio([{ ...initiative("invalid-cost", 100, 0, "planned"), implementationCost: NaN }]);
+assert.equal(invalidPortfolio.implementationCost, null);
+assert.equal(invalidPortfolio.rows[0].paybackYears, null);
+console.log("Opportunity portfolio calculation tests passed.");

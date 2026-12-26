@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CalendarDays, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { OpportunitiesContent } from "@/components/dashboard/pages/opportunities-page";
 import { BusinessOverviewContent } from "@/components/dashboard/pages/business-overview-page";
 import { DashboardBrand } from "@/components/dashboard/shell/dashboard-brand";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
@@ -38,16 +39,18 @@ const opportunities: ReductionInitiative[] = [
 ].map(([name, category, savings], index): ReductionInitiative => ({
   id: "preview-initiative-" + index, name: String(name), category: String(category),
   source: "Illustrative sample", annualFinancialSaving: Number(savings) + 1000,
-  annualOperatingCost: 1000, implementationCost: 5000, annualEmissionReductionTCO2e: 10,
+  annualOperatingCost: 1000, implementationCost: [18000, 12000, 22000, 48000, 8500, 3500][index], annualEmissionReductionTCO2e: [24, 16, 44, 52, 21, 8][index],
   status: index % 2 ? "in_progress" : "planned", implementationDate: "2026-12-26",
-  confidence: 0, expectedLifetimeYears: 1, difficulty: "medium",
+  confidence: 0, expectedLifetimeYears: 5, difficulty: (["low", "low", "medium", "high", "medium", "low"] as const)[index],
 }));
 
-export function PreviewDashboard() {
+export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" }) {
   const { locale, t } = useLocale();
+  const activeHref = section === "overview" ? "/preview-dashboard" : "/preview-dashboard/opportunities";
+  const workspaceHref = section === "overview" ? "/dashboard/overview" : "/dashboard/reduction-planner";
   const nav = [
     ["/preview-dashboard", t("dashNav.overview"), Gauge],
-    ["/dashboard/reduction-planner", t("decision.opportunitiesNav"), TrendingDown],
+    ["/preview-dashboard/opportunities", t("decision.opportunitiesNav"), TrendingDown],
     ["/dashboard/suppliers", t("resourcesPage.suppliers"), UsersRound],
     ["/dashboard/resources", t("decision.resourcesNav"), Layers2],
     ["/dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
@@ -61,18 +64,18 @@ export function PreviewDashboard() {
       <DashboardBrand href="/preview-dashboard" />
       <nav aria-label={t("decision.workspace")} className="mt-7 grid grid-cols-2 gap-1.5 lg:grid-cols-1">
         {nav.map(([href, label, Icon]) => <Link key={href} href={href}
-          aria-current={href === "/preview-dashboard" ? "page" : undefined}
-          className={"decision-nav flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium " + (href === "/preview-dashboard" ? "decision-nav-active" : "")}>
+          aria-current={href === activeHref ? "page" : undefined}
+          className={"decision-nav flex min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium " + (href === activeHref ? "decision-nav-active" : "")}>
           <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={1.75} aria-hidden />{label}
         </Link>)}
       </nav>
       <div className="mt-6 hidden border-t border-border pt-4 lg:mt-auto lg:block">
-        <Link href="/dashboard/overview" className="decision-nav flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-medium">{locale === "de" ? "Zum Arbeitsbereich" : "Open workspace"}<ArrowRight className="ml-auto h-4 w-4" aria-hidden /></Link>
+        <Link href={workspaceHref} className="decision-nav flex items-center gap-2 rounded-xl px-3 py-3 text-sm font-medium">{locale === "de" ? "Zum Arbeitsbereich" : "Open workspace"}<ArrowRight className="ml-auto h-4 w-4" aria-hidden /></Link>
       </div>
     </aside>
     <div className="min-w-0">
       <header className="decision-chrome flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-7">
-        <p className="text-sm font-medium text-[#c5cec4]">{locale === "de" ? "Vorschau / Geschäftsübersicht" : "Preview / Business overview"}</p>
+        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + t(section === "overview" ? "decision.title" : "decision.opportunitiesTitle")}</p>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="decision-secondary rounded-xl px-3.5 py-2 text-xs font-semibold">Nordwerk (demo)</span>
           <span className="decision-secondary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"><CalendarDays className="h-4 w-4 text-[#9be476]" aria-hidden />FY 2026</span>
@@ -81,16 +84,17 @@ export function PreviewDashboard() {
       </header>
       <main className="mx-auto max-w-[1600px] space-y-4 p-4 md:p-7">
         <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4b5033] bg-[#24271a] px-4 py-3 text-xs text-[#d6ddbd]">
-          <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Weitere Seiten benötigen eine Anmeldung." : "Read-only preview · illustrative data only. Other pages require sign-in."}</p>
-          <Link href="/dashboard/overview" className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
+          <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Arbeitsbereich und Änderungen erfordern eine Anmeldung." : "Read-only preview · illustrative data only. Workspace data and changes require sign-in."}</p>
+          <Link href={workspaceHref} className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
         </div>
-        <BusinessOverviewContent
+        {section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
+          opportunitiesHref="/preview-dashboard/opportunities"
           filteredActivities={activities}
           suppliers={suppliers}
           reductionInitiatives={opportunities}
           totalTCO2e={sumEmissionsTCO2e(activities)}
           filters={DEFAULT_FILTERS}
-        />
+        />}
       </main>
     </div>
   </div>;

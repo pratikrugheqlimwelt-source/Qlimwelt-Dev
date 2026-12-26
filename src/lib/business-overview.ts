@@ -47,3 +47,37 @@ export function formatBusinessEuro(value: number, locale: "en" | "de") {
     maximumFractionDigits: 0,
   }).format(value);
 }
+
+
+/** Financial or carbon fields that are absent or invalid must not become a fabricated zero. */
+const validNonNegative = (value: number): number | null => Number.isFinite(value) && value >= 0 ? value : null;
+
+export function buildOpportunityPortfolio(initiatives: ReductionInitiative[]) {
+  const rows = initiatives.map((initiative) => {
+    const gross = validNonNegative(initiative.annualFinancialSaving);
+    const operating = validNonNegative(initiative.annualOperatingCost);
+    const implementation = validNonNegative(initiative.implementationCost);
+    const reduction = validNonNegative(initiative.annualEmissionReductionTCO2e);
+    const years = validNonNegative(initiative.expectedLifetimeYears);
+    const netSaving = gross !== null && operating !== null ? gross - operating : null;
+    const paybackYears = netSaving !== null && netSaving > 0 && implementation !== null ? implementation / netSaving : null;
+    const lifetimeReduction = reduction !== null && years !== null && years > 0 ? reduction * years : null;
+    const costPerTonne = lifetimeReduction !== null && lifetimeReduction > 0 && implementation !== null ? implementation / lifetimeReduction : null;
+    return { ...initiative, gross, operating, implementation, reduction, netSaving, paybackYears, lifetimeReduction, costPerTonne };
+  });
+  const open = rows.filter((item) => item.status !== "completed");
+  const savingsRows = open.filter((item) => item.netSaving !== null && item.netSaving > 0);
+  const summary = buildBusinessOverview(savingsRows, [], []);
+  return {
+    rows,
+    openCount: open.length,
+    estimatedAnnualSavings: savingsRows.reduce((sum, item) => sum + (item.netSaving ?? 0), 0),
+    // Summaries align the cost and savings population; no completed initiatives are counted.
+    implementationCost: savingsRows.some((item) => item.implementation === null) ? null : savingsRows.reduce((sum, item) => sum + (item.implementation ?? 0), 0),
+    annualReduction: open.some((item) => item.reduction === null) ? null : open.reduce((sum, item) => sum + (item.reduction ?? 0), 0),
+    plannedCount: rows.filter((item) => item.status === "planned").length,
+    inProgressCount: rows.filter((item) => item.status === "in_progress").length,
+    completedCount: rows.filter((item) => item.status === "completed").length,
+    savingsByCategory: summary.savingsByCategory,
+  };
+}

@@ -37,6 +37,7 @@ type BusinessOverviewContentProps = {
   reductionInitiatives: ReductionInitiative[];
   totalTCO2e: number;
   filters: DashboardFilters;
+  opportunitiesHref?: string;
   isBlankWorkspace?: boolean;
   loading?: boolean;
   saving?: boolean;
@@ -66,6 +67,7 @@ export function BusinessOverviewPage() {
 export function BusinessOverviewContent({
   filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
   loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
+  opportunitiesHref = "/dashboard/reduction-planner",
 }: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
 
@@ -143,7 +145,7 @@ export function BusinessOverviewContent({
             <p className="mt-1 text-xs text-[#b1c4ae]">{t("decision.bannerDetail")}</p>
           </div>
         </div>
-        <Link href="/dashboard/reduction-planner" className="decision-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">
+        <Link href={opportunitiesHref} className="decision-primary inline-flex shrink-0 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">
           {t("decision.reviewOpportunities")} <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -204,7 +206,7 @@ export function BusinessOverviewContent({
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">{t("decision.recommendedActions")}</h2>
-            <Link href="/dashboard/reduction-planner" className={linkStyle}>{t("decision.viewAll")} <ArrowRight className="h-4 w-4" /></Link>
+            <Link href={opportunitiesHref} className={linkStyle}>{t("decision.viewAll")} <ArrowRight className="h-4 w-4" /></Link>
           </div>
           {count ? <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[450px] text-left text-sm">
