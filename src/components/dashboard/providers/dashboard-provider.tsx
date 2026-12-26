@@ -285,16 +285,8 @@ const DEFAULT_GWP: Record<string, number> = {
   CO2: 1, CH4: 27.9, N2O: 273, HFCs: 1430, PFCs: 6630, SF6: 25200, NF3: 17400,
 };
 
-/** Accounts that should receive a realistic FY inventory when empty. */
-const AUTO_SEED_EMAILS = new Set([
-  "pratikrughe.qlimwelt@gmail.com",
-]);
-
-/** When true, any authenticated empty workspace gets sample inventory. */
-const AUTO_SEED_ALL_EMPTY = true;
-
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
-  const { company: authCompany, user, refreshCompany } = useAuth();
+  const { company: authCompany, refreshCompany } = useAuth();
   const companyId = authCompany?.id ?? demoCompany.id;
   const autoSeedAttempted = useRef(false);
 
@@ -669,21 +661,15 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     }, "Inventory loaded");
   }, [companyId, refresh, refreshCompany, withSaving]);
 
-  // Auto-fill FY 2024 inventory when empty (target account, or ?seed=1).
+  // Sample data is opt-in; keep the explicit development-only preview shortcut.
   useEffect(() => {
     if (loading || saving || autoSeedAttempted.current) return;
     if (activities.length > 0) return;
 
-    const email = (user?.email ?? "").trim().toLowerCase();
-    const forceSeed =
+    const forceSeed = process.env.NODE_ENV === "development" &&
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("seed") === "1";
-    const allowAuto =
-      forceSeed ||
-      (Boolean(authCompany?.id) &&
-        (AUTO_SEED_ALL_EMPTY ||
-          (Boolean(email) && AUTO_SEED_EMAILS.has(email))));
-    if (!allowAuto) return;
+    if (!forceSeed || suppliers.length || initiatives.length || facilities.length || vehicles.length || assessments.length) return;
 
     autoSeedAttempted.current = true;
     void loadSampleData()
@@ -700,9 +686,12 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [
     loading,
     saving,
-    user?.email,
-    authCompany?.id,
     activities.length,
+    suppliers.length,
+    initiatives.length,
+    facilities.length,
+    vehicles.length,
+    assessments.length,
     loadSampleData,
   ]);
 
@@ -836,7 +825,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     [filteredActivities, initiatives, activeCompany.carbonPricePerTonne]
   );
 
-  const isSampleData = Boolean(settings?.seededAt) || activities.length > 0;
+  const isSampleData = Boolean(settings?.seededAt) || dataMode === "demo";
   const isEmpty = activities.length === 0;
   const gwpValues = settings?.gwpValues ?? DEFAULT_GWP;
 

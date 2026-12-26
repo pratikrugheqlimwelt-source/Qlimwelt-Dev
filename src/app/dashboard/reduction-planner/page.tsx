@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useDashboard } from "@/components/dashboard/providers/dashboard-provider";
 import { ChartCard } from "@/components/dashboard/shared/chart-card";
 import { PageHeader } from "@/components/dashboard/shared/page-header";
-import { useT } from "@/components/i18n/locale-provider";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,7 @@ import { Progress } from "@/components/ui/progress";
 import { HelpCorner } from "@/components/ui/tooltip";
 import { costPerTonneReduced, netAnnualSaving, simplePaybackPeriod, lifetimeEmissionReduction } from "@/lib/calculations/engine";
 import { CHART, CHART_GRID } from "@/lib/chart-theme";
-import { formatCurrency } from "@/lib/utils";
+import { formatBusinessEuro } from "@/lib/business-overview";
 import { MetricFigure } from "@/components/ui/metric-figure";
 import { ResponsiveContainer, ScatterChart, Scatter, XAxis, YAxis, ZAxis, CartesianGrid, Tooltip } from "recharts";
 import { Target, TrendingDown, Play, CheckCircle2, Plus } from "lucide-react";
@@ -21,11 +21,17 @@ import type { ReductionInitiative } from "@/types/carbon";
 
 export default function ReductionPlannerPage() {
   const { reductionInitiatives, setInitiativeStatus, saveInitiative, saving } = useDashboard();
-  const t = useT();
+  const { t, locale } = useLocale();
+  const formatCurrency = (value: number) => formatBusinessEuro(value, locale);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [reduction, setReduction] = useState("");
   const [cost, setCost] = useState("");
+  const [gross, setGross] = useState("");
+  const [runningCost, setRunningCost] = useState("");
+  const [category, setCategory] = useState("Procurement");
+  const numericValues = [reduction, cost, gross, runningCost].map(Number);
+  const canSave = name.trim() !== "" && numericValues.every((value) => Number.isFinite(value) && value >= 0) && (Number(reduction) > 0 || Number(gross) > 0);
 
   const statusLabel = (status: ReductionInitiative["status"]) => {
     const map: Record<ReductionInitiative["status"], string> = {
@@ -70,18 +76,18 @@ export default function ReductionPlannerPage() {
     const trimmed = name.trim();
     const reductionVal = Number(reduction);
     const costVal = Number(cost);
-    if (!trimmed || !Number.isFinite(reductionVal) || reductionVal <= 0) return;
+    if (!canSave) return;
     const initiative: ReductionInitiative = {
       id: `init-${Date.now()}`,
       name: trimmed,
-      category: "Custom",
+      category,
       source: "User",
       implementationCost: Number.isFinite(costVal) ? costVal : 0,
-      annualOperatingCost: 0,
-      annualFinancialSaving: 0,
+      annualOperatingCost: Number(runningCost),
+      annualFinancialSaving: Number(gross),
       annualEmissionReductionTCO2e: reductionVal,
       implementationDate: new Date().toISOString().slice(0, 10),
-      confidence: 70,
+      confidence: 0,
       status: "planned",
       expectedLifetimeYears: 10,
       difficulty: "medium",
@@ -90,6 +96,8 @@ export default function ReductionPlannerPage() {
     setName("");
     setReduction("");
     setCost("");
+    setGross("");
+    setRunningCost("");
     setShowForm(false);
   };
 
@@ -98,8 +106,8 @@ export default function ReductionPlannerPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={t("pages.reduction.title")}
-        description={t("pages.reduction.description")}
+        title={t("decision.opportunitiesTitle")}
+        description={t("decision.opportunitiesSubtitle")}
         tip={t("reductionPage.tip")}
       />
 
@@ -109,7 +117,7 @@ export default function ReductionPlannerPage() {
             <Plus className="mr-1.5 h-3.5 w-3.5" />{t("reductionPage.addInitiative")}
           </Button>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="init-name">{t("reductionPage.name")}</Label>
               <Input id="init-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("reductionPage.namePlaceholder")} />
@@ -122,8 +130,23 @@ export default function ReductionPlannerPage() {
               <Label htmlFor="init-cost">{t("reductionPage.costEuro")}</Label>
               <Input id="init-cost" type="number" min={0} step="any" value={cost} onChange={(e) => setCost(e.target.value)} />
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="init-gross">{t("decision.grossSavings")}</Label>
+              <Input id="init-gross" type="number" min={0} step="any" value={gross} onChange={(e) => setGross(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="init-operating">{t("decision.annualOperatingCost")}</Label>
+              <Input id="init-operating" type="number" min={0} step="any" value={runningCost} onChange={(e) => setRunningCost(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="init-category">{t("decision.category")}</Label>
+              <select id="init-category" value={category} onChange={(e) => setCategory(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                {["Procurement", "Energy", "Logistics", "Other"].map((value) => <option key={value} value={value}>{t("decision.categories." + value.toLowerCase())}</option>)}
+              </select>
+            </div>
+            <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-3">{t("decision.estimatedNote")}</p>
             <div className="flex items-end gap-2">
-              <Button size="sm" disabled={saving || !name.trim() || !reduction} onClick={() => void handleAdd()}>
+              <Button size="sm" disabled={saving || !canSave} onClick={() => void handleAdd()}>
                 {saving ? t("common.saving") : t("common.save")}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setShowForm(false)}>{t("common.cancel")}</Button>

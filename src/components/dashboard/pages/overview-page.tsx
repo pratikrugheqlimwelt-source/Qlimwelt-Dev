@@ -37,8 +37,6 @@ export function OverviewPage() {
     climateInsights,
     isEmpty,
     reductionInitiatives,
-    loadSampleData,
-    saving,
   } = useDashboard();
   const t = useT();
 
@@ -70,9 +68,6 @@ export function OverviewPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => void loadSampleData()} disabled={saving}>
-              {t("overview.loadSampleData")}
-            </Button>
             <Button size="sm" asChild>
               <Link href="/dashboard/data-collection">{t("overview.goDataCollection")}</Link>
             </Button>

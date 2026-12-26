@@ -18,6 +18,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm run lint
       - run: npm run test:calc
+      - run: npm run test:overview
 
   e2e:
     runs-on: ubuntu-latest

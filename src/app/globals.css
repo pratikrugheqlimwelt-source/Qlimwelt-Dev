@@ -538,3 +538,9 @@
     opacity: 0.35;
   }
 }
+
+/* Decision Intelligence workspace: calm, neutral background; legacy panels remain available. */
+.decision-shell {
+  background: #f7f9f7;
+  background-image: none;
+}

@@ -27,6 +27,7 @@ import {
   ChevronDown,
   UsersRound,
   Settings,
+  ShieldAlert,
   Package,
 } from "lucide-react";
 import { Logo } from "@/components/marketing/logo";
@@ -36,53 +37,46 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDashboard } from "@/components/dashboard/providers/dashboard-provider";
 import { AccountMenu } from "@/components/dashboard/AccountMenu";
-import { TryQaiMobileButton } from "@/components/qai-mobile/try-qai-mobile-button";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
-import { useT } from "@/components/i18n/locale-provider";
+import { useLocale } from "@/components/i18n/locale-provider";
 import { QlimAiFloatingChat } from "@/components/qlim-ai/qlim-ai-floating-chat";
-import { QlimAiLiveTicker } from "@/components/qlim-ai/qlim-ai-live-ticker";
-import { PERIODS } from "@/data/carbon";
 import type { LucideIcon } from "lucide-react";
 
 const NAV_GROUP_DEFS = [
   {
-    labelKey: "dashNav.analytics",
+    id: "primary",
+    labelKey: "decision.workspace",
     items: [
       { href: "/dashboard/overview", labelKey: "dashNav.overview", icon: Gauge },
-      { href: "/dashboard/emissions", labelKey: "dashNav.emissions", icon: Factory },
-      { href: "/dashboard/data-quality", labelKey: "dashNav.dataQuality", icon: BadgeCheck },
+      { href: "/dashboard/reduction-planner", labelKey: "decision.opportunitiesNav", icon: TrendingDown },
+      { href: "/dashboard/suppliers", labelKey: "resourcesPage.suppliers", icon: UsersRound },
+      { href: "/dashboard/resources", labelKey: "decision.resourcesNav", icon: Layers2 },
+      { href: "/dashboard/risk-monitor", labelKey: "decision.riskMonitor", icon: ShieldAlert },
+      { href: "/dashboard/carbon-reporting", labelKey: "decision.carbonNav", icon: Factory },
     ],
   },
   {
-    labelKey: "dashNav.operations",
-    items: [
-      { href: "/dashboard/assessments", labelKey: "dashNav.assessments", icon: ListChecks },
-      { href: "/dashboard/products", labelKey: "dashNav.products", icon: Package },
-      { href: "/dashboard/data-collection", labelKey: "dashNav.dataCollection", icon: DatabaseZap },
-      { href: "/dashboard/connected-systems", labelKey: "dashNav.connectedSystems", icon: Plug },
-      { href: "/dashboard/resources", labelKey: "dashNav.resources", icon: Layers2 },
-    ],
-  },
-  {
-    labelKey: "dashNav.planning",
-    items: [
-      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
-      { href: "/dashboard/reduction-planner", labelKey: "dashNav.reductionPlanner", icon: TrendingDown },
-      { href: "/dashboard/targets", labelKey: "dashNav.targets", icon: Milestone },
-    ],
-  },
-  {
-    labelKey: "dashNav.reporting",
-    items: [
-      { href: "/dashboard/reports", labelKey: "dashNav.reports", icon: FileChartColumn },
-      { href: "/dashboard/compliance", labelKey: "dashNav.compliance", icon: Scale },
-    ],
-  },
-  {
+    id: "workspace",
     labelKey: "dashNav.administration",
     items: [
-      { href: "/dashboard/team", labelKey: "dashNav.team", icon: UsersRound },
+      { href: "/dashboard/data-collection", labelKey: "dashNav.dataCollection", icon: DatabaseZap },
       { href: "/dashboard/settings", labelKey: "dashNav.settings", icon: Settings2 },
+    ],
+  },
+  {
+    id: "more",
+    labelKey: "decision.moreTools",
+    items: [
+      { href: "/dashboard/emissions", labelKey: "dashNav.emissions", icon: Factory },
+      { href: "/dashboard/data-quality", labelKey: "dashNav.dataQuality", icon: BadgeCheck },
+      { href: "/dashboard/assessments", labelKey: "dashNav.assessments", icon: ListChecks },
+      { href: "/dashboard/products", labelKey: "dashNav.products", icon: Package },
+      { href: "/dashboard/connected-systems", labelKey: "dashNav.connectedSystems", icon: Plug },
+      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
+      { href: "/dashboard/targets", labelKey: "dashNav.targets", icon: Milestone },
+      { href: "/dashboard/reports", labelKey: "dashNav.reports", icon: FileChartColumn },
+      { href: "/dashboard/compliance", labelKey: "dashNav.compliance", icon: Scale },
+      { href: "/dashboard/team", labelKey: "dashNav.team", icon: UsersRound },
     ],
   },
 ];
@@ -93,8 +87,8 @@ function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) 
       className={cn(
         "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors duration-150",
         active
-          ? "bg-[#82D153] text-white shadow-sm shadow-[#82D153]/30"
-          : "bg-slate-100 text-muted-foreground group-hover:bg-[#82D153]/15 group-hover:text-[#3d8b2e]"
+          ? "text-white"
+          : "text-slate-600 group-hover:text-[#15562f]"
       )}
       aria-hidden
     >
@@ -103,26 +97,10 @@ function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) 
   );
 }
 
-const PERIOD_KEYS: Record<string, string> = {
-  all: "shell.fy2024",
-  "2024-01": "shell.jan",
-  "2024-02": "shell.feb",
-  "2024-03": "shell.mar",
-  "2024-04": "shell.apr",
-  "2024-05": "shell.may",
-  "2024-06": "shell.jun",
-  "2024-07": "shell.jul",
-  "2024-08": "shell.aug",
-  "2024-09": "shell.sep",
-  "2024-10": "shell.oct",
-  "2024-11": "shell.nov",
-  "2024-12": "shell.dec",
-};
-
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const t = useT();
+  const { t, locale } = useLocale();
   const {
     company,
     filters,
@@ -133,9 +111,12 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     activities,
     openCalculation,
     dataMode,
+    loading,
+    isSampleData,
   } = useDashboard();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
@@ -167,6 +148,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const navGroups = useMemo(
     () =>
       NAV_GROUP_DEFS.map((g) => ({
+        id: g.id,
         label: t(g.labelKey),
         items: g.items.map((item) => ({
           href: item.href,
@@ -179,15 +161,25 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const allNav = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
 
-  const periodLabel = useCallback(
-    (period: string) => {
-      const key = PERIOD_KEYS[period];
-      return key ? t(key) : period;
-    },
-    [t]
-  );
+  const periods = useMemo(() => {
+    const values = new Set(activities.map((activity) => activity.period).filter((period) => /^\d{4}-\d{2}$/.test(period)));
+    if (filters.period !== "all") values.add(filters.period);
+    return ["all", ...[...values].sort((a, b) => b.localeCompare(a))];
+  }, [activities, filters.period]);
 
-  const pageTitle = allNav.find((n) => n.href === pathname)?.label ?? t("shell.dashboard");
+  const periodLabel = useCallback((period: string) => {
+    if (period === "all") return t("decision.allPeriods");
+    const date = new Date(period + "-01T00:00:00Z");
+    return Number.isNaN(date.getTime()) ? period : new Intl.DateTimeFormat(locale, { month: "short", year: "numeric", timeZone: "UTC" }).format(date);
+  }, [t, locale]);
+
+  const isActive = (href: string) => pathname === href || pathname?.startsWith(href + "/");
+  const pageTitle = allNav.find((n) => isActive(n.href))?.label ?? t("shell.dashboard");
+  const moreActive = navGroups.find((group) => group.id === "more")?.items.some((item) => isActive(item.href)) ?? false;
+
+  useEffect(() => {
+    if (moreActive) setShowMore(true);
+  }, [moreActive]);
 
   const searchResults = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -213,7 +205,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="dash-root min-h-screen">
+    <div className="dash-root decision-shell min-h-screen">
       {mobileOpen && (
         <button
           type="button"
@@ -226,7 +218,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-border bg-white transition-all duration-300",
-          collapsed ? "w-[4.5rem]" : "w-64",
+          collapsed ? "w-[4.5rem]" : "w-60",
           mobileOpen ? "translate-x-0 shadow-lg" : "-translate-x-full lg:translate-x-0 lg:shadow-none"
         )}
       >
@@ -258,7 +250,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold">{company.name}</p>
                 <p className="truncate text-[10px] text-muted-foreground">
-                  {periodLabel(filters.period)} · {t("shell.live")}
+                  {periodLabel(filters.period)}
                 </p>
               </div>
               <Settings className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -266,38 +258,46 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <nav className="flex-1 space-y-5 overflow-y-auto p-3">
-          {navGroups.map((group) => (
-            <div key={group.label}>
-              {!collapsed && (
-                <p className="dash-label mb-1.5 px-3 text-brand">
-                  {group.label}
-                </p>
-              )}
-              <div className="space-y-0.5">
-                {group.items.map(({ href, label, icon: Icon }) => {
-                  const active = pathname === href;
-                  return (
-                    <Link
-                      key={href}
-                      href={withSeed(href)}
-                      onClick={() => setMobileOpen(false)}
-                      className={cn(
-                        "dash-nav-item group",
-                        active ? "dash-nav-item-active" : "dash-nav-item-idle",
-                        collapsed && "justify-center px-2"
-                      )}
-                      title={collapsed ? label : undefined}
-                    >
-                      {active && <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r bg-[#82D153]" />}
-                      <NavIcon icon={Icon} active={active} />
-                      {!collapsed && <span className="truncate">{label}</span>}
-                    </Link>
-                  );
-                })}
+        <nav className="flex-1 space-y-5 overflow-y-auto p-3" aria-label={t("decision.workspace")}>
+          {navGroups.map((group) => {
+            const advanced = group.id === "more";
+            const expanded = !advanced || showMore || collapsed;
+            return (
+              <div key={group.id}>
+                {!collapsed && group.id !== "primary" && (
+                  advanced ? (
+                    <button type="button" onClick={() => setShowMore((value) => !value)} aria-expanded={expanded}
+                      className="mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-50">
+                      {group.label}<ChevronDown className={cn("h-4 w-4 transition-transform", expanded && "rotate-180")} />
+                    </button>
+                  ) : <p className="mb-1.5 px-3 text-xs font-semibold text-slate-500">{group.label}</p>
+                )}
+                {expanded && <div className="space-y-1">
+                  {group.items.map(({ href, label, icon: Icon }) => {
+                    const active = isActive(href);
+                    return (
+                      <Link
+                        key={href}
+                        href={withSeed(href)}
+                        onClick={() => setMobileOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "group flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
+                          active ? "bg-[#11502a] text-white" : "text-slate-700 hover:bg-[#ecf4ec] hover:text-[#15562f]",
+                          collapsed && "justify-center"
+                        )}
+                        title={collapsed ? label : undefined}
+                        aria-label={collapsed ? label : undefined}
+                      >
+                        <NavIcon icon={Icon} active={Boolean(active)} />
+                        {!collapsed && <span className="min-w-0">{label}</span>}
+                      </Link>
+                    );
+                  })}
+                </div>}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="border-t border-border p-3">
@@ -311,19 +311,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <div className={cn("flex min-h-screen flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[4.5rem]" : "lg:pl-64")}>
+      <div className={cn("flex min-h-screen flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[4.5rem]" : "lg:pl-60")}>
         <header className="sticky top-0 z-30 border-b border-border bg-white/98 backdrop-blur-[8px]">
           <div className="flex h-16 items-center gap-2 px-4 lg:gap-3 lg:px-6">
             <button type="button" className="rounded-xl p-2 hover:bg-secondary lg:hidden" onClick={() => setMobileOpen(true)} aria-label={t("shell.openNav")}>
               <Menu className="h-5 w-5" />
             </button>
 
-            <div className="min-w-0 shrink-0 max-w-[9.5rem] sm:max-w-[11rem] lg:max-w-[12.5rem]">
-              <p className="siemens-eyebrow text-[10px]">{t("overview.carbonIntelligence")}</p>
-              <h1 className="truncate text-base font-semibold tracking-tight lg:text-lg">{pageTitle}</h1>
+            <div className="min-w-0 max-w-[12rem] sm:max-w-[15rem] lg:max-w-[18rem]">
+              <p className="siemens-eyebrow text-[10px]">{t("decision.workspace")}</p>
+              <p className="truncate text-base font-semibold tracking-tight lg:text-lg">{pageTitle}</p>
             </div>
 
-            <QlimAiLiveTicker />
+            <div className="flex-1" />
 
             <div className="flex shrink-0 items-center gap-2">
               <div className="relative hidden md:block" ref={searchRef}>
@@ -406,7 +406,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 </Button>
                 {periodOpen && (
                   <div className="absolute right-0 top-full z-50 mt-1 max-h-64 w-40 overflow-auto rounded-xl border border-border bg-background p-1 shadow-lg">
-                    {PERIODS.map((p) => (
+                    {periods.map((p) => (
                       <button
                         key={p}
                         type="button"
@@ -428,7 +428,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="flex items-center gap-1">
-              <TryQaiMobileButton variant="header" className="mr-1 hidden sm:block" />
               <LanguageToggle className="mr-1" />
               <div className="relative" ref={bellRef}>
                 <Button
@@ -489,6 +488,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="flex-1 px-4 py-4 lg:px-6 lg:py-5">
+          {!loading && isSampleData && (
+            <p role="status" className="mx-auto mb-4 max-w-[1600px] rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("decision.sampleNotice")}</p>
+          )}
           {dataMode === "local" && (
             <div className="mx-auto mb-4 max-w-[1600px] rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
               {t("common.localDataBanner")}
