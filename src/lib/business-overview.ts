@@ -1,4 +1,4 @@
-import type { EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
+import type { EmissionActivity, Facility, ReductionInitiative, Supplier, Vehicle } from "@/types/carbon";
 
 /** Financial estimates are not actual savings, and quality flags are not risk predictions. */
 export function buildBusinessOverview(
@@ -118,4 +118,66 @@ export function buildSupplierPortfolio(suppliers: Supplier[], initiatives: Reduc
     procurementSavings: procurement.estimatedAnnualSavings,
     procurementCount: procurement.rows.filter(r => r.status !== "completed" && r.netSaving !== null && r.netSaving > 0).length,
   };
+}
+
+export type ElectricityMethod = "location_based" | "market_based" | "other";
+
+/** Raw activity quantities: do not apply the carbon calculation's conversion factor to energy units. */
+export function electricityKwh(activity: EmissionActivity): number | null {
+  const value = validNonNegative(activity.activityValue);
+  if (value === null) return null;
+  const unit = activity.activityUnit.trim().toLowerCase();
+  return unit === "kwh" ? value : unit === "mwh" ? value * 1000 : unit === "gwh" ? value * 1_000_000 : null;
+}
+
+export function isPurchasedElectricity(activity: EmissionActivity) {
+  return activity.scope === "scope2" && activity.category.trim().toLowerCase() === "purchased electricity";
+}
+
+export function buildEnergyPortfolio(activities: EmissionActivity[], facilities: Facility[], initiatives: ReductionInitiative[], year: string, facilityId: string, method: ElectricityMethod) {
+  // Location and market reporting can describe the same electricity; never combine them automatically.
+  const candidates = activities.filter(a => isPurchasedElectricity(a) && /^\d{4}-(0[1-9]|1[0-2])$/.test(a.period) &&
+    (year === "all" || a.period.startsWith(year + "-")) && (facilityId === "all" || a.facilityId === facilityId) &&
+    (method === "other" ? a.method !== "location_based" && a.method !== "market_based" : a.method === method));
+  const records = candidates.map(activity => ({activity,kwh:electricityKwh(activity)}));
+  const valid = records.filter(r => r.kwh !== null);
+  const totalKwh = valid.length ? valid.reduce((sum,r)=>sum+(r.kwh??0),0) : null;
+  const months = new Map<string, number>();
+  for (const row of valid) months.set(row.activity.period,(months.get(row.activity.period)??0)+(row.kwh??0));
+  const knownIds = new Set(facilities.map(f=>f.id));
+  const facilityRows = facilities.filter(f=>facilityId==="all"||f.id===facilityId).map(f=>{
+    const entries = valid.filter(r=>r.activity.facilityId===f.id);
+    const kwh = entries.length ? entries.reduce((sum,r)=>sum+(r.kwh??0),0) : null;
+    const months = new Set(entries.map(r=>r.activity.period)).size;
+    return {...f,kwh,months,intensity:kwh!==null && Number.isFinite(f.floorAreaM2) && f.floorAreaM2>0 ? kwh/f.floorAreaM2 : null};
+  });
+  const unknown = valid.filter(r=>!knownIds.has(r.activity.facilityId));
+  const selected = activities.filter(a => /^\d{4}-(0[1-9]|1[0-2])$/.test(a.period) && (year === "all" || a.period.startsWith(year + "-")) && (facilityId === "all" || a.facilityId === facilityId));
+  const sumQuantities = (records: EmissionActivity[], convert: (a: EmissionActivity) => number | null) => { const values=records.map(convert).filter((v):v is number=>v!==null); return values.length?values.reduce((sum,v)=>sum+v,0):null; };
+  const stationaryKwh = sumQuantities(selected.filter(a=>a.scope==="scope1"&&a.category.trim().toLowerCase()==="stationary combustion"),electricityKwh);
+  const heatKwh = sumQuantities(selected.filter(a=>a.scope==="scope2"&&["purchased heat","purchased heating","purchased steam"].includes(a.category.trim().toLowerCase())&&(method==="other"?a.method!=="location_based"&&a.method!=="market_based":a.method===method)),electricityKwh);
+  const mobileLitres = sumQuantities(selected.filter(a=>a.scope==="scope1"&&a.category.trim().toLowerCase()==="mobile combustion"),a=>["l","litre","liter","litres","liters"].includes(a.activityUnit.trim().toLowerCase())?validNonNegative(a.activityValue):null);
+  const energy = buildOpportunityPortfolio(initiatives.filter(i=>i.category.trim().toLowerCase()==="energy"));
+  return {
+    totalKwh, stationaryKwh, heatKwh, mobileLitres, recordCount: valid.length, excludedCount: records.length-valid.length,
+    flaggedCount: valid.filter(r=>r.activity.isEstimated || !Number.isFinite(r.activity.dataQualityScore) || r.activity.dataQualityScore<60).length,
+    monthly:[...months].sort(([a],[b])=>a.localeCompare(b)).map(([period,kwh])=>({period,kwh})),
+    facilityRows, unknownKwh: unknown.length ? unknown.reduce((sum,r)=>sum+(r.kwh??0),0) : null,
+    savings:energy.estimatedAnnualSavings,
+    opportunities:energy.rows.filter(r=>r.status!=="completed" && r.netSaving!==null && r.netSaving>0).length,
+  };
+}
+
+export function estimateElectricityCost(kwh: number | null, tariff: number, reductionPct: number) {
+  if (kwh===null || !Number.isFinite(kwh) || kwh<0 || !Number.isFinite(tariff) || tariff<0 || !Number.isFinite(reductionPct) || reductionPct<0 || reductionPct>100) return null;
+  const base = kwh*tariff;
+  return {base, saving:base*reductionPct/100, after:base*(1-reductionPct/100)};
+}
+
+/** Only single-fuel master values with an explicit factor can be posted by the fleet shortcut. */
+export function fleetPostingValue(vehicle: Vehicle) {
+  const fuel=validNonNegative(vehicle.fuelLitres), electricity=validNonNegative(vehicle.electricityKwh), factor=validNonNegative(vehicle.emissionFactor);
+  if (fuel===null || electricity===null || factor===null || factor===0 || (fuel>0 && electricity>0) || (fuel===0 && electricity===0)) return null;
+  const isElectric=electricity>0;
+  return { isElectric, value:isElectric?electricity:fuel, factor, unit:isElectric?"kWh":"litre", tonnes:(isElectric?electricity:fuel)*factor/1000 };
 }

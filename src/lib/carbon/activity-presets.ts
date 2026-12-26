@@ -48,7 +48,8 @@ export const ACTIVITY_PRESETS: ActivityPreset[] = [
     hint: "Purchased grid power",
     scope: "scope2",
     category: "Purchased electricity",
-    factor: 0.000385,
+    // The calculation engine expects kilograms CO₂e per kWh, not tonnes.
+    factor: 0.385,
     unit: "kWh",
     method: "location_based",
   },

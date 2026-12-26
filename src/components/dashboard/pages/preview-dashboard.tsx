@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CalendarDays, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { ResourcesContent } from "@/components/dashboard/pages/resources-page";
 import { SuppliersContent } from "@/components/dashboard/pages/suppliers-page";
 import { OpportunitiesContent } from "@/components/dashboard/pages/opportunities-page";
 import { BusinessOverviewContent } from "@/components/dashboard/pages/business-overview-page";
@@ -9,22 +10,39 @@ import { DashboardBrand } from "@/components/dashboard/shell/dashboard-brand";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
 import { useLocale } from "@/components/i18n/locale-provider";
 import { DEFAULT_FILTERS } from "@/types/carbon";
-import type { EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
+import type { EmissionActivity, Facility, ReductionInitiative, Supplier, Vehicle } from "@/types/carbon";
 import { sumEmissionsTCO2e } from "@/lib/calculations/engine";
 
 // Synthetic fixtures only. This public, read-only route never reads company data or writes to Supabase.
 const monthlyTco2e = [120, 117, 121, 110, 112, 104, 101, 99, 97, 102, 98, 103];
-const activities: EmissionActivity[] = monthlyTco2e.map((value, index): EmissionActivity => ({
-  id: "preview-activity-" + index,
-  period: "2026-" + String(index + 1).padStart(2, "0"),
-  facilityId: "preview-facility", country: "Germany", businessUnitId: "preview-unit",
-  scope: "scope2", category: "Purchased electricity", subcategory: "Electricity",
-  source: "Illustrative energy data", activityValue: value * 1000 / 0.2, activityUnit: "kWh",
-  emissionFactorId: "illustrative", emissionFactorValue: 0.2, emissionFactorUnit: "kgCO₂e/kWh",
-  emissionFactorSource: "Illustrative assumption", emissionFactorYear: 2026, conversionFactor: 1,
-  ghg: "CO2", gwp: 1, method: "location_based", dataQualityScore: index < 2 ? 50 : 85,
-  uncertaintyPct: 10, evidenceStatus: index < 4 ? "pending" : "verified", isEstimated: index < 2,
-}));
+const facilities: Facility[] = [
+  { id:"preview-plant",name:"Nordwerk production plant",country:"Germany",type:"Factory",floorAreaM2:12000,businessUnitId:"preview-unit" },
+  { id:"preview-warehouse",name:"Nordwerk warehouse",country:"Germany",type:"Warehouse",floorAreaM2:6500,businessUnitId:"preview-unit" },
+  { id:"preview-office",name:"Nordwerk office",country:"Germany",type:"Office",floorAreaM2:3200,businessUnitId:"preview-unit" },
+];
+const activities: EmissionActivity[] = monthlyTco2e.flatMap((value,index) => [
+  ...facilities.map((facility,i): EmissionActivity => ({
+    id:"preview-electricity-"+index+"-"+i,period:"2026-"+String(index+1).padStart(2,"0"),
+    facilityId:facility.id,country:facility.country,businessUnitId:facility.businessUnitId,
+    scope:"scope2",category:"Purchased electricity",subcategory:"Electricity",source:"Illustrative energy data",
+    activityValue:value*0.85*[0.6,0.25,0.15][i]*1000/0.2,activityUnit:"kWh",
+    emissionFactorId:"illustrative-electricity",emissionFactorValue:0.2,emissionFactorUnit:"kgCO₂e/kWh",emissionFactorSource:"Illustrative assumption",emissionFactorYear:2026,
+    conversionFactor:1,ghg:"CO2",gwp:1,method:"location_based",dataQualityScore:i===0&&index<2?50:85,uncertaintyPct:10,evidenceStatus:i===0&&index<4?"pending":"verified",isEstimated:i===0&&index<2,
+  })),
+  ...([{id:"gas",scope:"scope1",category:"Stationary combustion",subcategory:"Natural gas",share:0.10,factor:0.202,facility:facilities[0],method:"fuel_based"},{id:"heat",scope:"scope2",category:"Purchased heat",subcategory:"District heat",share:0.05,factor:0.22,facility:facilities[2],method:"location_based"}] as const).map((item):EmissionActivity=>({
+    id:"preview-"+item.id+"-"+index,period:"2026-"+String(index+1).padStart(2,"0"),
+    facilityId:item.facility.id,country:item.facility.country,businessUnitId:item.facility.businessUnitId,
+    scope:item.scope,category:item.category,subcategory:item.subcategory,source:"Illustrative energy data",
+    activityValue:value*item.share*1000/item.factor,activityUnit:"kWh",emissionFactorId:"illustrative-"+item.id,
+    emissionFactorValue:item.factor,emissionFactorUnit:"kgCO₂e/kWh",emissionFactorSource:"Illustrative assumption",emissionFactorYear:2026,conversionFactor:1,ghg:"CO2",gwp:1,method:item.method,dataQualityScore:85,uncertaintyPct:10,evidenceStatus:"verified",isEstimated:false,
+  })),
+]);
+const vehicles: Vehicle[] = [
+  {id:"preview-van1",name:"Sample delivery van",manufacturer:"Sample",model:"delivery van",registration:"DEMO-01",category:"Van",fuelType:"Diesel",ownership:"owned",facilityId:facilities[1].id,country:"Germany",year:2022,distanceKm:18000,fuelLitres:1440,electricityKwh:0,emissionFactor:2.68,status:"active"},
+  {id:"preview-van2",name:"Sample electric van",manufacturer:"Sample",model:"electric van",registration:"DEMO-02",category:"Van",fuelType:"Battery electric",ownership:"owned",facilityId:facilities[1].id,country:"Germany",year:2025,distanceKm:15000,fuelLitres:0,electricityKwh:3000,emissionFactor:0.385,status:"active"},
+  {id:"preview-car",name:"Sample service car",manufacturer:"Sample",model:"service car",registration:"DEMO-03",category:"Car",fuelType:"Petrol",ownership:"owned",facilityId:facilities[0].id,country:"Germany",year:2023,distanceKm:9500,fuelLitres:650,electricityKwh:0,emissionFactor:2.31,status:"active"},
+  {id:"preview-car2",name:"Sample office car",manufacturer:"Sample",model:"office car",registration:"DEMO-04",category:"Car",fuelType:"Battery electric",ownership:"owned",facilityId:facilities[2].id,country:"Germany",year:2025,distanceKm:7200,fuelLitres:0,electricityKwh:1300,emissionFactor:0.385,status:"active"},
+];
 const suppliers: Supplier[] = [
   ["Sample steel supplier", "Germany", "Materials", 312, 48],
   ["Sample aluminium supplier", "Austria", "Materials", 235, 52],
@@ -57,15 +75,15 @@ const opportunities: ReductionInitiative[] = [
   confidence: 0, expectedLifetimeYears: 5, difficulty: (["low", "low", "medium", "high", "medium", "low"] as const)[index],
 }));
 
-export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" }) {
+export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" | "resources" }) {
   const { locale, t } = useLocale();
   const activeHref = section === "overview" ? "/preview-dashboard" : "/preview-dashboard/" + section;
-  const workspaceHref = section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : "/dashboard/reduction-planner";
+  const workspaceHref = section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : section === "resources" ? "/dashboard/resources" : "/dashboard/reduction-planner";
   const nav = [
     ["/preview-dashboard", t("dashNav.overview"), Gauge],
     ["/preview-dashboard/opportunities", t("decision.opportunitiesNav"), TrendingDown],
     ["/preview-dashboard/suppliers", t("resourcesPage.suppliers"), UsersRound],
-    ["/dashboard/resources", t("decision.resourcesNav"), Layers2],
+    ["/preview-dashboard/resources", t("decision.resourcesNav"), Layers2],
     ["/dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
     ["/dashboard/carbon-reporting", t("decision.carbonNav"), Factory],
     ["/dashboard/data-collection", t("dashNav.dataCollection"), DatabaseZap],
@@ -88,7 +106,7 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
     </aside>
     <div className="min-w-0">
       <header className="decision-chrome flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-7">
-        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : "decision.opportunitiesTitle")}</p>
+        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : section === "resources" ? "decision.resourcesNav" : "decision.opportunitiesTitle")}</p>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="decision-secondary rounded-xl px-3.5 py-2 text-xs font-semibold">Nordwerk (demo)</span>
           <span className="decision-secondary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"><CalendarDays className="h-4 w-4 text-[#9be476]" aria-hidden />FY 2026</span>
@@ -100,7 +118,7 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
           <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Arbeitsbereich und Änderungen erfordern eine Anmeldung." : "Read-only preview · illustrative data only. Workspace data and changes require sign-in."}</p>
           <Link href={workspaceHref} className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
         </div>
-        {section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
+        {section === "resources" ? <ResourcesContent activities={activities} facilities={facilities} vehicles={vehicles} initiatives={opportunities} reportingYear={2026} opportunitiesHref="/preview-dashboard/opportunities" demo /> : section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
           opportunitiesHref="/preview-dashboard/opportunities"
           suppliersHref="/preview-dashboard/suppliers"
           filteredActivities={activities}

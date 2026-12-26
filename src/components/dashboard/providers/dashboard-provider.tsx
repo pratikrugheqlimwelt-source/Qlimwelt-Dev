@@ -41,6 +41,7 @@ import {
   absoluteTargetEmissions,
   carbonCost,
 } from "@/lib/calculations/engine";
+import { fleetPostingValue } from "@/lib/business-overview";
 import { deriveClimateInsights } from "@/lib/climate-insights";
 import {
   loadDashboardBundle,
@@ -493,21 +494,25 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const logVehicleEmissions = useCallback(
     async (vehicle: Vehicle, period = "2024-12") => {
-      const isEv = vehicle.fuelType.toLowerCase().includes("electric") && vehicle.fuelLitres <= 0;
+      const posting = fleetPostingValue(vehicle);
+      if (!posting) throw new Error("A single recorded fuel or electricity amount and a positive factor are required");
+      const isEv = posting.isElectric;
+      const facility = facilities.find(f => f.id === vehicle.facilityId);
+      if (!facility) throw new Error("Registered facility required");
       const activity: EmissionActivity = {
         id: `a-veh-${vehicle.id}-${Date.now()}`,
         period,
         facilityId: vehicle.facilityId,
         country: vehicle.country || "Germany",
-        businessUnitId: "bu-ops",
+        businessUnitId: facility.businessUnitId,
         scope: isEv ? "scope2" : "scope1",
         category: isEv ? "Purchased electricity" : "Mobile combustion",
         subcategory: `${vehicle.manufacturer} ${vehicle.model}`,
         source: `Fleet · ${vehicle.registration}`,
-        activityValue: isEv ? vehicle.electricityKwh : vehicle.fuelLitres,
+        activityValue: posting.value,
         activityUnit: isEv ? "kWh" : "litre",
         emissionFactorId: `ef-veh-${vehicle.id}`,
-        emissionFactorValue: isEv ? 0.000385 : vehicle.emissionFactor || 2.68,
+        emissionFactorValue: posting.factor,
         emissionFactorUnit: isEv ? "kgCO2e/kWh" : "kgCO2e/litre",
         emissionFactorSource: "Vehicle master data",
         emissionFactorYear: activeCompany.reportingYear,
@@ -515,15 +520,15 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         ghg: "CO2",
         gwp: 1,
         method: isEv ? "location_based" : "fuel_based",
-        dataQualityScore: 75,
+        dataQualityScore: 0,
         uncertaintyPct: 12,
-        evidenceStatus: "uploaded",
+        evidenceStatus: "pending",
         resourceId: vehicle.id,
-        isEstimated: false,
+        isEstimated: true,
       };
       await addActivity(activity);
     },
-    [activeCompany, addActivity]
+    [activeCompany, addActivity, facilities]
   );
 
   const logSupplierEmissions = useCallback(

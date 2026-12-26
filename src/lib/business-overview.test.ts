@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, formatBusinessEuro } from "./business-overview";
-import type { EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
+import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, buildEnergyPortfolio, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "./business-overview";
+import type { EmissionActivity, Facility, ReductionInitiative, Supplier, Vehicle } from "@/types/carbon";
 
 const initiative = (id: string, gross: number, operating: number, status: ReductionInitiative["status"], category = "Energy"): ReductionInitiative => ({
   id, name: id, category, source: "test", implementationCost: 0, annualOperatingCost: operating,
@@ -75,3 +75,20 @@ assert.deepEqual(supplierPortfolio.rows[1].postedPeriods, []);
 assert.equal(supplierPortfolio.rows[2].emissions, null);
 assert.equal(buildSupplierPortfolio([], [], []).knownEmissions, 0);
 console.log("Supplier portfolio calculation tests passed.");
+
+const site = { id:"plant", name:"Plant", country:"DE", type:"Plant", businessUnitId:"ops", floorAreaM2:100 } as Facility;
+const electricity = (id:string,unit:string,value:number,method:EmissionActivity["method"]="location_based",facilityId="plant",period="2026-01") => ({id,period,facilityId,scope:"scope2",category:"Purchased electricity",activityUnit:unit,activityValue:value,method,dataQualityScore:80,isEstimated:false}) as EmissionActivity;
+const energy = buildEnergyPortfolio([electricity("a","kWh",100),electricity("b","MWh",2),electricity("c","kWh",2100,"market_based"),electricity("d","EUR",100),electricity("e","kWh",25,"location_based","unknown"),electricity("f","kWh",1000,"location_based","plant","2025-12")],[site],[initiative("energy",1000,100,"planned","Energy"),initiative("procurement",1000,0,"planned","Procurement")],"2026","all","location_based");
+assert.equal(energy.totalKwh,2125);
+assert.equal(energy.excludedCount,1);
+assert.equal(energy.facilityRows[0].intensity,21);
+assert.equal(energy.unknownKwh,25);
+assert.equal(energy.savings,900);
+assert.equal(buildEnergyPortfolio([electricity("c","kWh",2100,"market_based")],[site],[],"2026","all","location_based").totalKwh,null);
+assert.deepEqual(estimateElectricityCost(1000,.2,10),{base:200,saving:20,after:180});
+assert.equal(estimateElectricityCost(1000,-.2,10),null);
+const ev={fuelLitres:0,electricityKwh:1000,emissionFactor:.385} as Vehicle;
+assert.equal(fleetPostingValue(ev)?.tonnes,.385);
+assert.equal(fleetPostingValue({...ev,fuelLitres:10}),null);
+assert.equal(fleetPostingValue({...ev,emissionFactor:0}),null);
+console.log("Energy portfolio and fleet calculation tests passed.");

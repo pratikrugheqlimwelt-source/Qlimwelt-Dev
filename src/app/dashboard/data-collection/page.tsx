@@ -50,7 +50,7 @@ export default function DataCollectionPage() {
   const [scope, setScope] = useState<Scope>("scope2");
   const [category, setCategory] = useState("Purchased electricity");
   const [activityUnit, setActivityUnit] = useState("kWh");
-  const [factorValue, setFactorValue] = useState("0.000385");
+  const [factorValue, setFactorValue] = useState("0.385");
   const [activityValue, setActivityValue] = useState("");
   const [source, setSource] = useState("");
   const [notes, setNotes] = useState("");

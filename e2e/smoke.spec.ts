@@ -53,6 +53,25 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("heading", { name: "Supplier comparison" })).toHaveCount(0);
   });
 
+  test("energy preview separates electricity methods and models cost without writes", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link", {name:"Energy & resources",exact:true}).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/resources$/);
+    await expect(page.getByRole("heading", {name:"Energy & resource intelligence"})).toBeVisible();
+    await expect(page.getByText("€61,500", {exact:true})).toBeVisible();
+    await expect(page.getByText("5,457 MWh", {exact:true})).toBeVisible();
+    await page.getByLabel("Assumed electricity tariff (€/kWh)", {exact:true}).fill("0.10");
+    await expect(page.getByText("€545,700", {exact:true})).toBeVisible();
+    await page.getByLabel("Electricity accounting method").selectOption("market_based");
+    await expect(page.getByText("No valid electricity quantities match these filters.")).toBeVisible();
+    await page.getByLabel("Electricity accounting method").selectOption("location_based");
+    await page.getByRole("button", {name:"Fleet",exact:true}).click();
+    await expect(page.getByRole("rowheader", {name:/Sample electric van/})).toBeVisible();
+    await page.getByRole("button", {name:"Details for DEMO-02"}).click();
+    await expect(page.getByText("Posting to inventory requires sign-in.")).toBeVisible();
+    await expect(page.getByRole("button", {name:"Add to inventory"})).toHaveCount(0);
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();
