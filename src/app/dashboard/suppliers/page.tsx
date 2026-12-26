@@ -1,3 +1,3 @@
-import { ResourcesPage } from "@/components/dashboard/pages/resources-page";
+import { SuppliersPage } from "@/components/dashboard/pages/suppliers-page";
 
-export default function Page() { return <ResourcesPage initialTab="suppliers" />; }
+export default function Page() { return <SuppliersPage />; }

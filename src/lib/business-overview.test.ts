@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildBusinessOverview, buildOpportunityPortfolio, formatBusinessEuro } from "./business-overview";
+import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, formatBusinessEuro } from "./business-overview";
 import type { EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
 
 const initiative = (id: string, gross: number, operating: number, status: ReductionInitiative["status"], category = "Energy"): ReductionInitiative => ({
@@ -52,3 +52,26 @@ const invalidPortfolio = buildOpportunityPortfolio([{ ...initiative("invalid-cos
 assert.equal(invalidPortfolio.implementationCost, null);
 assert.equal(invalidPortfolio.rows[0].paybackYears, null);
 console.log("Opportunity portfolio calculation tests passed.");
+
+const supplierPortfolio = buildSupplierPortfolio([
+  { ...supplier("review", 55), scope3TCO2e: 120, category: "Materials" },
+  { ...supplier("okay", 85), scope3TCO2e: 30, category: "Materials" },
+  { ...supplier("missing", NaN), scope3TCO2e: NaN, category: "Other" },
+  { ...supplier("invalid", 130), scope3TCO2e: 0, category: "Other" },
+], [
+  initiative("procurement", 600, 100, "planned", "Procurement"),
+  initiative("energy", 2000, 0, "planned", "Energy"),
+  initiative("closed", 2000, 0, "completed", "Procurement"),
+], [{ resourceId: "review", scope: "scope3", period: "2026-12" }] as EmissionActivity[]);
+assert.equal(supplierPortfolio.total, 4);
+assert.equal(supplierPortfolio.review, 3);
+assert.equal(supplierPortfolio.missingQuality, 2);
+assert.equal(supplierPortfolio.missingEmissions, 1);
+assert.equal(supplierPortfolio.knownEmissions, 150);
+assert.equal(supplierPortfolio.procurementSavings, 500);
+assert.equal(supplierPortfolio.procurementCount, 1);
+assert.deepEqual(supplierPortfolio.rows[0].postedPeriods, ["2026-12"]);
+assert.deepEqual(supplierPortfolio.rows[1].postedPeriods, []);
+assert.equal(supplierPortfolio.rows[2].emissions, null);
+assert.equal(buildSupplierPortfolio([], [], []).knownEmissions, 0);
+console.log("Supplier portfolio calculation tests passed.");

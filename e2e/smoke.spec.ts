@@ -33,6 +33,26 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("link", { name: "Open workspace to add initiatives" })).toBeVisible();
   });
 
+  test("supplier preview filters and compares without mutation controls", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link", { name: "Suppliers", exact: true }).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/suppliers$/);
+    await expect(page.getByRole("heading", { name: "Supplier intelligence" })).toBeVisible();
+    await expect(page.getByText("€92,000", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Show suppliers needing review" }).click();
+    await expect(page.getByRole("rowheader", { name: /Sample steel supplier/ })).toBeVisible();
+    await expect(page.getByRole("rowheader", { name: /Sample assembly supplier/ })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Compare Sample steel supplier", exact: true }).check();
+    await page.getByRole("checkbox", { name: "Compare Sample aluminium supplier", exact: true }).check();
+    await expect(page.getByRole("heading", { name: "Supplier comparison" })).toBeVisible();
+    await page.getByRole("button", { name: "Details for Sample steel supplier", exact: true }).click();
+    await expect(page.getByText("Posting to the emissions inventory requires sign-in.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add to inventory" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Add supplier" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear comparison" }).click();
+    await expect(page.getByRole("heading", { name: "Supplier comparison" })).toHaveCount(0);
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

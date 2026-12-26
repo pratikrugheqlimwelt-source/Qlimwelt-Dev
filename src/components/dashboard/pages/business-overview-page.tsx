@@ -38,6 +38,7 @@ type BusinessOverviewContentProps = {
   totalTCO2e: number;
   filters: DashboardFilters;
   opportunitiesHref?: string;
+  suppliersHref?: string;
   isBlankWorkspace?: boolean;
   loading?: boolean;
   saving?: boolean;
@@ -67,7 +68,7 @@ export function BusinessOverviewPage() {
 export function BusinessOverviewContent({
   filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
   loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
-  opportunitiesHref = "/dashboard/reduction-planner",
+  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers",
 }: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
 
@@ -226,11 +227,11 @@ export function BusinessOverviewContent({
           <p className="mt-1 text-sm text-[#a3ada5]">{t("decision.riskNote")}</p>
           <div className="mt-4 space-y-2">
             {[
-              { name: t("decision.supplierReview"), count: result.suppliersToReview.length },
-              { name: t("decision.estimatedRecords"), count: result.estimatedRecords.length },
-              { name: t("decision.unverifiedRecords"), count: result.unverifiedRecords.length },
+              { name: t("decision.supplierReview"), count: result.suppliersToReview.length, href: suppliersHref },
+              { name: t("decision.estimatedRecords"), count: result.estimatedRecords.length, href: undefined },
+              { name: t("decision.unverifiedRecords"), count: result.unverifiedRecords.length, href: undefined },
             ].map((item) => <div key={item.name} className="flex items-center justify-between gap-3 rounded-xl border border-[#343c35] bg-[#252b26] px-3 py-3 text-sm">
-              <div className="flex items-center gap-2"><span className={item.count ? "h-2.5 w-2.5 shrink-0 rounded-full bg-[#f3bc70]" : "h-2.5 w-2.5 shrink-0 rounded-full bg-[#82D953]"} aria-hidden />{item.name}</div>
+              <div className="flex items-center gap-2"><span className={item.count ? "h-2.5 w-2.5 shrink-0 rounded-full bg-[#f3bc70]" : "h-2.5 w-2.5 shrink-0 rounded-full bg-[#82D953]"} aria-hidden />{item.href ? <Link href={item.href} className="hover:underline">{item.name}</Link> : item.name}</div>
               <span className="font-semibold tabular-nums">{item.count}</span>
             </div>)}
           </div>

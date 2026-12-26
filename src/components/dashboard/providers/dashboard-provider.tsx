@@ -552,7 +552,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         method: "supplier_specific",
         dataQualityScore: supplier.dataQualityScore,
         uncertaintyPct: Math.max(5, 100 - supplier.dataQualityScore),
-        evidenceStatus: "uploaded",
+        // A supplier master record is not an uploaded evidence document.
+        evidenceStatus: "pending",
         resourceId: supplier.id,
         isEstimated: supplier.dataQualityScore < 70,
       };

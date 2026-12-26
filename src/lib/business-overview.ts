@@ -22,8 +22,8 @@ export function buildBusinessOverview(
   }
 
   const suppliersToReview = suppliers
-    .filter((supplier) => !Number.isFinite(supplier.dataQualityScore) || supplier.dataQualityScore < 60)
-    .sort((a, b) => (a.dataQualityScore || 0) - (b.dataQualityScore || 0));
+    .filter((supplier) => supplierNeedsReview(supplier))
+    .sort((a, b) => (validSupplierQuality(a.dataQualityScore) ?? -1) - (validSupplierQuality(b.dataQualityScore) ?? -1));
 
   const estimatedRecords = activities.filter((activity) => activity.isEstimated || activity.dataQualityScore < 60);
   const unverifiedRecords = activities.filter((activity) => activity.evidenceStatus !== "verified");
@@ -79,5 +79,43 @@ export function buildOpportunityPortfolio(initiatives: ReductionInitiative[]) {
     inProgressCount: rows.filter((item) => item.status === "in_progress").length,
     completedCount: rows.filter((item) => item.status === "completed").length,
     savingsByCategory: summary.savingsByCategory,
+  };
+}
+
+/** Supplier master data is not calculated inventory or a disruption-risk prediction. */
+export function validSupplierQuality(value: number): number | null {
+  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+export function supplierNeedsReview(supplier: Supplier): boolean {
+  const score = validSupplierQuality(supplier.dataQualityScore);
+  return score === null || score < 60;
+}
+
+export function buildSupplierPortfolio(suppliers: Supplier[], initiatives: ReductionInitiative[], activities: EmissionActivity[]) {
+  const rows = suppliers.map(supplier => ({
+    ...supplier,
+    quality: validSupplierQuality(supplier.dataQualityScore),
+    emissions: validNonNegative(supplier.scope3TCO2e),
+    requiresReview: supplierNeedsReview(supplier),
+    postedPeriods: [...new Set(activities.filter(a => a.scope === "scope3" && a.resourceId === supplier.id).map(a => a.period))].sort(),
+  }));
+  const byCategory = new Map<string, number>();
+  for (const row of rows) {
+    if (row.emissions === null) continue;
+    const category = row.category.trim() || "Other";
+    byCategory.set(category, (byCategory.get(category) ?? 0) + row.emissions);
+  }
+  const procurement = buildOpportunityPortfolio(initiatives.filter(i => i.category.trim().toLowerCase() === "procurement"));
+  return {
+    rows,
+    total: rows.length,
+    review: rows.filter(r => r.requiresReview).length,
+    missingQuality: rows.filter(r => r.quality === null).length,
+    missingEmissions: rows.filter(r => r.emissions === null).length,
+    knownEmissions: rows.filter(r => r.emissions !== null).reduce((sum, r) => sum + (r.emissions ?? 0), 0),
+    categories: [...byCategory].map(([category, value]) => ({ category, value })).sort((a,b) => b.value - a.value),
+    procurementSavings: procurement.estimatedAnnualSavings,
+    procurementCount: procurement.rows.filter(r => r.status !== "completed" && r.netSaving !== null && r.netSaving > 0).length,
   };
 }
