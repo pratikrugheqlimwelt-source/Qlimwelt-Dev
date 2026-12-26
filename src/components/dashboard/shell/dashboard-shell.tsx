@@ -150,11 +150,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         label: t(g.labelKey),
         items: g.items.map((item) => ({
           href: item.href,
-          label: t(item.labelKey),
+          label: item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
           icon: item.icon,
         })),
       })),
-    [t]
+    [t,locale]
   );
 
   const allNav = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
@@ -203,7 +203,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
+    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
       {mobileOpen && (
         <button
           type="button"

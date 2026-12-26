@@ -7,7 +7,6 @@ import {
   localCreateApiKey,
   localDisconnect,
   localHealth,
-  localImportFile,
   localListApiKeys,
   localListConnections,
   localListInterest,
@@ -209,27 +208,11 @@ export async function updateScheduleLocal(
   return updateSchedule(companyId, connectionId, schedule);
 }
 
+/** Retired: an import must include validated activity rows, not only a filename. */
 export async function importFile(
-  companyId: string,
-  ownerUserId: string,
-  ownerLabel: string,
-  fileName: string,
-  connectorId = "csv"
+  _companyId: string, _ownerUserId: string, _ownerLabel: string, _fileName: string, _connectorId = "csv"
 ): Promise<SyncLog> {
-  try {
-    const res = await fetch("/api/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName, connectorId }),
-    });
-    if (res.ok) {
-      const data = await tryJson<{ log: SyncLog }>(res);
-      if (data?.log) return data.log;
-    }
-  } catch {
-    /* local */
-  }
-  return localImportFile(companyId, ownerUserId, ownerLabel, fileName, connectorId);
+  throw new Error("Filename-only simulated imports are retired. Use Data Hub.");
 }
 
 export async function fetchApiKeys(companyId: string): Promise<CompanyApiKey[]> {

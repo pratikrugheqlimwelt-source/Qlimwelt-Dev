@@ -224,25 +224,7 @@ export function localTestConnection(payload: ConnectPayload): { ok: boolean; mes
   return runConnectorTest(payload);
 }
 
-export function localImportFile(
-  companyId: string,
-  ownerUserId: string,
-  ownerLabel: string,
-  fileName: string,
-  connectorId = "csv"
-): SyncLog {
-  const existing = localListConnections(companyId).find(
-    (c) => c.connectorId === connectorId && c.status === "connected"
-  );
-  const connection =
-    existing ??
-    localConnect(companyId, ownerUserId, ownerLabel, {
-      connectorId,
-      connectionName: `${getConnectorById(connectorId)?.name ?? "CSV"} Import`,
-      authenticationType: "api_key",
-      apiKey: "import-session",
-      description: `Import source: ${fileName}`,
-      syncSchedule: "manual",
-    });
-  return localSync(companyId, connection.id);
+/** Retired: local filename metadata cannot import activity records. */
+export function localImportFile(_companyId:string,_ownerUserId:string,_ownerLabel:string,_fileName:string,_connectorId="csv"):SyncLog {
+  throw new Error("Filename-only simulated imports are retired. Use Data Hub.");
 }

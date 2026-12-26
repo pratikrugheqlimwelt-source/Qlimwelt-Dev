@@ -5,6 +5,7 @@ import { requireCompanyAuth } from "@/lib/export/auth";
 export async function POST(request: NextRequest) {
   const auth = await requireCompanyAuth();
   if (!auth.ok) return auth.response;
+  if(!["admin","manager"].includes(auth.ctx.role))return NextResponse.json({error:"Only administrators or managers may disconnect a saved configuration."},{status:403});
 
   const { connectionId } = (await request.json()) as { connectionId?: string };
   if (!connectionId) {

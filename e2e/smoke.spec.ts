@@ -113,6 +113,25 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("link",{name:"Add activity data"})).toHaveCount(0);
   });
 
+  test("Data Hub preview validates manual and spreadsheet samples without posting", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link", {name:"Data Hub",exact:true}).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/data-hub$/);
+    await expect(page.getByRole("heading",{name:"Data Hub",exact:true})).toBeVisible();
+    await page.getByRole("button",{name:"Load example activity"}).click();
+    await page.getByRole("button",{name:"Review activity",exact:true}).click();
+    await expect(page.getByText("Activity ready for review",{exact:true})).toBeVisible();
+    await expect(page.getByText("Posting requires an authenticated workspace.")).toBeVisible();
+    await expect(page.getByRole("button",{name:"Post activity",exact:true})).toHaveCount(0);
+    await page.getByRole("button",{name:/Spreadsheet import/}).click();
+    await page.getByRole("button",{name:/Load sample spreadsheet/}).click();
+    await expect(page.getByRole("rowheader",{name:/Illustrative invalid quantity E-103/})).toBeVisible();
+    await expect(page.getByText("Quantity must be a non-negative decimal (dot separator).")).toBeVisible();
+    await expect(page.getByRole("button",{name:"Post validated batch"})).toHaveCount(0);
+    await page.getByRole("button",{name:/Connections/}).click();
+    await expect(page.getByRole("heading",{name:"Live connectors are not implemented yet"})).toBeVisible();
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

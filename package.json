@@ -13,6 +13,7 @@
     "lint": "next lint",
     "test:calc": "npx tsx src/lib/calculations/engine.test.ts",
     "test:overview": "npx tsx src/lib/business-overview.test.ts",
+    "test:data-hub": "npx tsx src/lib/data-hub.test.ts",
     "test:bom": "npx tsx src/lib/bom/bom.test.ts",
     "test:bom:carbon": "npx tsx src/lib/bom/carbon/carbon.test.ts",
     "test:bom:quality": "npx tsx src/lib/bom/carbon/quality.test.ts",
