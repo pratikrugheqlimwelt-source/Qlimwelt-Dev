@@ -39,6 +39,7 @@ type BusinessOverviewContentProps = {
   filters: DashboardFilters;
   opportunitiesHref?: string;
   suppliersHref?: string;
+  riskHref?: string;
   isBlankWorkspace?: boolean;
   loading?: boolean;
   saving?: boolean;
@@ -68,7 +69,7 @@ export function BusinessOverviewPage() {
 export function BusinessOverviewContent({
   filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
   loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
-  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers",
+  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers", riskHref = "/dashboard/risk-monitor",
 }: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
 
@@ -235,7 +236,7 @@ export function BusinessOverviewContent({
               <span className="font-semibold tabular-nums">{item.count}</span>
             </div>)}
           </div>
-          <Link href="/dashboard/risk-monitor" className={linkStyle + " mt-3"}>{t("decision.viewRisks")} <ArrowRight className="h-4 w-4" /></Link>
+          <Link href={riskHref} className={linkStyle + " mt-3"}>{t("decision.viewRisks")} <ArrowRight className="h-4 w-4" /></Link>
         </section>
       </div>
     </div>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, CalendarDays, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { RiskMonitorContent } from "@/components/dashboard/pages/risk-monitor-page";
 import { ResourcesContent } from "@/components/dashboard/pages/resources-page";
 import { SuppliersContent } from "@/components/dashboard/pages/suppliers-page";
 import { OpportunitiesContent } from "@/components/dashboard/pages/opportunities-page";
@@ -32,9 +33,9 @@ const activities: EmissionActivity[] = monthlyTco2e.flatMap((value,index) => [
   ...([{id:"gas",scope:"scope1",category:"Stationary combustion",subcategory:"Natural gas",share:0.10,factor:0.202,facility:facilities[0],method:"fuel_based"},{id:"heat",scope:"scope2",category:"Purchased heat",subcategory:"District heat",share:0.05,factor:0.22,facility:facilities[2],method:"location_based"}] as const).map((item):EmissionActivity=>({
     id:"preview-"+item.id+"-"+index,period:"2026-"+String(index+1).padStart(2,"0"),
     facilityId:item.facility.id,country:item.facility.country,businessUnitId:item.facility.businessUnitId,
-    scope:item.scope,category:item.category,subcategory:item.subcategory,source:"Illustrative energy data",
+    scope:item.scope,category:item.category,subcategory:item.subcategory,source:item.id==="heat"&&index===5?"Illustrative heat factor without source":item.id==="gas"&&index===7?"Illustrative historical gas factor":"Illustrative energy data",
     activityValue:value*item.share*1000/item.factor,activityUnit:"kWh",emissionFactorId:"illustrative-"+item.id,
-    emissionFactorValue:item.factor,emissionFactorUnit:"kgCO₂e/kWh",emissionFactorSource:"Illustrative assumption",emissionFactorYear:2026,conversionFactor:1,ghg:"CO2",gwp:1,method:item.method,dataQualityScore:85,uncertaintyPct:10,evidenceStatus:"verified",isEstimated:false,
+    emissionFactorValue:item.factor,emissionFactorUnit:"kgCO₂e/kWh",emissionFactorSource:item.id==="heat"&&index===5?"":"Illustrative assumption",emissionFactorYear:item.id==="gas"&&index===7?2023:2026,conversionFactor:1,ghg:"CO2",gwp:1,method:item.method,dataQualityScore:85,uncertaintyPct:10,evidenceStatus:"verified",isEstimated:false,
   })),
 ]);
 const vehicles: Vehicle[] = [
@@ -75,16 +76,16 @@ const opportunities: ReductionInitiative[] = [
   confidence: 0, expectedLifetimeYears: 5, difficulty: (["low", "low", "medium", "high", "medium", "low"] as const)[index],
 }));
 
-export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" | "resources" }) {
+export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" | "resources" | "risk-monitor" }) {
   const { locale, t } = useLocale();
   const activeHref = section === "overview" ? "/preview-dashboard" : "/preview-dashboard/" + section;
-  const workspaceHref = section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : section === "resources" ? "/dashboard/resources" : "/dashboard/reduction-planner";
+  const workspaceHref = section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : section === "resources" ? "/dashboard/resources" : section === "risk-monitor" ? "/dashboard/risk-monitor" : "/dashboard/reduction-planner";
   const nav = [
     ["/preview-dashboard", t("dashNav.overview"), Gauge],
     ["/preview-dashboard/opportunities", t("decision.opportunitiesNav"), TrendingDown],
     ["/preview-dashboard/suppliers", t("resourcesPage.suppliers"), UsersRound],
     ["/preview-dashboard/resources", t("decision.resourcesNav"), Layers2],
-    ["/dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
+    ["/preview-dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
     ["/dashboard/carbon-reporting", t("decision.carbonNav"), Factory],
     ["/dashboard/data-collection", t("dashNav.dataCollection"), DatabaseZap],
     ["/dashboard/settings", t("dashNav.settings"), Settings2],
@@ -106,7 +107,7 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
     </aside>
     <div className="min-w-0">
       <header className="decision-chrome flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-7">
-        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : section === "resources" ? "decision.resourcesNav" : "decision.opportunitiesTitle")}</p>
+        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : section === "resources" ? "decision.resourcesNav" : section === "risk-monitor" ? "decision.riskMonitor" : "decision.opportunitiesTitle")}</p>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="decision-secondary rounded-xl px-3.5 py-2 text-xs font-semibold">Nordwerk (demo)</span>
           <span className="decision-secondary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"><CalendarDays className="h-4 w-4 text-[#9be476]" aria-hidden />FY 2026</span>
@@ -118,9 +119,10 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
           <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Arbeitsbereich und Änderungen erfordern eine Anmeldung." : "Read-only preview · illustrative data only. Workspace data and changes require sign-in."}</p>
           <Link href={workspaceHref} className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
         </div>
-        {section === "resources" ? <ResourcesContent activities={activities} facilities={facilities} vehicles={vehicles} initiatives={opportunities} reportingYear={2026} opportunitiesHref="/preview-dashboard/opportunities" demo /> : section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
+        {section === "risk-monitor" ? <RiskMonitorContent activities={activities} suppliers={suppliers} facilities={facilities} suppliersHref="/preview-dashboard/suppliers" /> : section === "resources" ? <ResourcesContent activities={activities} facilities={facilities} vehicles={vehicles} initiatives={opportunities} reportingYear={2026} opportunitiesHref="/preview-dashboard/opportunities" demo /> : section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
           opportunitiesHref="/preview-dashboard/opportunities"
           suppliersHref="/preview-dashboard/suppliers"
+          riskHref="/preview-dashboard/risk-monitor"
           filteredActivities={activities}
           suppliers={suppliers}
           reductionInitiatives={opportunities}

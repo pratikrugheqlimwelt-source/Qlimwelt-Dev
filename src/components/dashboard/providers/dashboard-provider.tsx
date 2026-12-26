@@ -437,10 +437,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     async (activity: EmissionActivity) => {
       await withSaving(async () => {
         await insertActivity(companyId, activity);
-        setActivities((prev) => [activity, ...prev]);
+        setActivities((prev) => [activity, ...prev.filter(a => a.id !== activity.id)]);
         await createNotification(companyId, {
           title: "Activity saved",
-          message: `${activity.source} · ${activity.period} added to inventory.`,
+          message: `${activity.source} · ${activity.period} saved in inventory.`,
           href: "/dashboard/emissions",
         });
         await refresh();
@@ -464,9 +464,9 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     async (supplier: Supplier) => {
       await withSaving(async () => {
         await insertSupplier(companyId, supplier);
-        setSuppliers((prev) => [supplier, ...prev]);
+        setSuppliers((prev) => [supplier, ...prev.filter(s => s.id !== supplier.id)]);
         await refresh();
-      }, "Supplier added");
+      }, "Supplier saved");
     },
     [companyId, refresh, withSaving]
   );

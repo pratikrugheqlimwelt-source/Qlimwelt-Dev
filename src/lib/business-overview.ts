@@ -25,7 +25,7 @@ export function buildBusinessOverview(
     .filter((supplier) => supplierNeedsReview(supplier))
     .sort((a, b) => (validSupplierQuality(a.dataQualityScore) ?? -1) - (validSupplierQuality(b.dataQualityScore) ?? -1));
 
-  const estimatedRecords = activities.filter((activity) => activity.isEstimated || activity.dataQualityScore < 60);
+  const estimatedRecords = activities.filter(activityNeedsQualityReview);
   const unverifiedRecords = activities.filter((activity) => activity.evidenceStatus !== "verified");
 
   return {
@@ -180,4 +180,58 @@ export function fleetPostingValue(vehicle: Vehicle) {
   if (fuel===null || electricity===null || factor===null || factor===0 || (fuel>0 && electricity>0) || (fuel===0 && electricity===0)) return null;
   const isElectric=electricity>0;
   return { isElectric, value:isElectric?electricity:fuel, factor, unit:isElectric?"kWh":"litre", tonnes:(isElectric?electricity:fuel)*factor/1000 };
+}
+
+/** Review flags describe recorded data gaps, not forecasts of business loss or disruption. */
+export function activityNeedsQualityReview(activity: EmissionActivity) {
+  const score=validSupplierQuality(activity.dataQualityScore);
+  return activity.isEstimated || score===null || score<60;
+}
+
+export type InventoryReviewFlag = "quality" | "evidence" | "inputs" | "factor" | "factor_year" | "legacy_electricity" | "allocation";
+export function activityReviewFlags(activity: EmissionActivity, facilityIds: ReadonlySet<string>): InventoryReviewFlag[] {
+  const flags: InventoryReviewFlag[]=[];
+  if (activityNeedsQualityReview(activity)) flags.push("quality");
+  if (activity.evidenceStatus!=="verified") flags.push("evidence");
+  if (validNonNegative(activity.activityValue)===null || validNonNegative(activity.emissionFactorValue)===null ||
+      !Number.isFinite(activity.conversionFactor) || activity.conversionFactor<=0 || !activity.activityUnit?.trim() ||
+      !Number.isFinite(activity.activityValue*activity.emissionFactorValue*activity.conversionFactor)) flags.push("inputs");
+  if (!activity.emissionFactorId?.trim() || !activity.emissionFactorSource?.trim() || !activity.emissionFactorUnit?.trim()) flags.push("factor");
+  const periodValid=/^\d{4}-(0[1-9]|1[0-2])$/.test(activity.period);
+  const year=Number(activity.period?.slice(0,4));
+  const factorYear=activity.emissionFactorYear;
+  // A factor from two or more years earlier is a review cue, not proof of invalidity.
+  if (!Number.isInteger(factorYear) || factorYear<1900 || (periodValid && (factorYear>year || year-factorYear>=2))) flags.push("factor_year");
+  // Exact known legacy preset only; never automatically rewrite a potentially valid user-specific factor.
+  const unit=(activity.emissionFactorUnit??"").toLowerCase().replace(/₂/g,"2").replace(/\s/g,"");
+  if (isPurchasedElectricity(activity) && activity.activityUnit?.trim().toLowerCase()==="kwh" &&
+      unit==="kgco2e/kwh" && Math.abs(activity.emissionFactorValue-0.000385)<1e-9) flags.push("legacy_electricity");
+  if (!periodValid || !facilityIds.has(activity.facilityId)) flags.push("allocation");
+  return flags;
+}
+
+export function buildRiskPortfolio(activities: EmissionActivity[], suppliers: Supplier[], facilities: Facility[]) {
+  const facilityIds=new Set(facilities.map(f=>f.id));
+  const facilityNames=new Map(facilities.map(f=>[f.id,f.name]));
+  const rows=activities.map(activity=>{
+    const flags=activityReviewFlags(activity,facilityIds);
+    const tonnes=flags.includes("inputs")?null:validNonNegative(activity.activityValue*activity.emissionFactorValue*activity.conversionFactor/1000);
+    const priority=flags.some(f=>["inputs","factor","legacy_electricity","allocation"].includes(f))?"check_first":flags.length?"review":"clear";
+    return {activity, flags, tonnes, priority, quality:validSupplierQuality(activity.dataQualityScore),facilityName:facilityNames.get(activity.facilityId)??null};
+  });
+  const flagged=rows.filter(r=>r.flags.length>0);
+  const supplierRows=suppliers.map(supplier=>({supplier,quality:validSupplierQuality(supplier.dataQualityScore),emissions:validNonNegative(supplier.scope3TCO2e),requiresReview:supplierNeedsReview(supplier)}));
+  const counts: Record<InventoryReviewFlag,number>={quality:0,evidence:0,inputs:0,factor:0,factor_year:0,legacy_electricity:0,allocation:0};
+  for(const row of flagged) for(const flag of row.flags) counts[flag]++;
+  const facilityRows=facilities.map(f=>{
+    const records=rows.filter(r=>r.activity.facilityId===f.id);
+    const flagged=records.filter(r=>r.flags.length>0);
+    return {facility:f,records:records.length,flagged:flagged.length,checkFirst:flagged.filter(r=>r.priority==="check_first").length};
+  });
+  const knownFlagged=flagged.filter(r=>r.tonnes!==null);
+  return {rows,flagged,counts,supplierRows,suppliersToReview:supplierRows.filter(r=>r.requiresReview),
+    checkFirst:flagged.filter(r=>r.priority==="check_first").length,
+    flaggedRecordedTonnes: knownFlagged.length?knownFlagged.reduce((sum,r)=>sum+(r.tonnes??0),0):null,
+    invalidCalculationCount:flagged.length-knownFlagged.length,facilityRows,
+    unknownFacilityRecords:rows.filter(r=>r.facilityName===null).length};
 }

@@ -72,6 +72,26 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("button", {name:"Add to inventory"})).toHaveCount(0);
   });
 
+  test("risk preview prioritizes record reviews without mutation controls", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link", {name:"Risk monitor",exact:true}).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/risk-monitor$/);
+    await expect(page.getByRole("heading", {name:"Risk intelligence"})).toBeVisible();
+    await expect(page.getByText("Review indicators — not predicted business risk")).toBeVisible();
+    await page.getByRole("button", {name:/Check first.*Input, factor/}).click();
+    await expect(page.getByRole("rowheader", {name:/Illustrative heat factor without source/})).toBeVisible();
+    await expect(page.getByRole("rowheader", {name:/Illustrative historical gas factor/})).toHaveCount(0);
+    await page.getByRole("button", {name:"Details for Illustrative heat factor without source 2026-06"}).click();
+    await expect(page.getByText("Correcting a record requires sign-in.")).toBeVisible();
+    await expect(page.getByRole("button", {name:"Correct record",exact:true})).toHaveCount(0);
+    await page.getByRole("button", {name:"Supplier records",exact:true}).click();
+    await expect(page.getByRole("rowheader", {name:/Sample steel supplier/})).toBeVisible();
+    await expect(page.getByRole("rowheader", {name:/Sample assembly supplier/})).toHaveCount(0);
+    await page.getByRole("button", {name:"Details for Sample steel supplier"}).click();
+    await expect(page.getByText("Correcting supplier data requires sign-in.")).toBeVisible();
+    await expect(page.getByRole("link", {name:"Open Supplier Intelligence"})).toHaveAttribute("href","/preview-dashboard/suppliers");
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

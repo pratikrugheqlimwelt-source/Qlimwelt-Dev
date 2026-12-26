@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, buildEnergyPortfolio, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "./business-overview";
+import { buildBusinessOverview, buildOpportunityPortfolio, buildSupplierPortfolio, buildEnergyPortfolio, buildRiskPortfolio, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "./business-overview";
 import type { EmissionActivity, Facility, ReductionInitiative, Supplier, Vehicle } from "@/types/carbon";
 
 const initiative = (id: string, gross: number, operating: number, status: ReductionInitiative["status"], category = "Energy"): ReductionInitiative => ({
@@ -92,3 +92,27 @@ assert.equal(fleetPostingValue(ev)?.tonnes,.385);
 assert.equal(fleetPostingValue({...ev,fuelLitres:10}),null);
 assert.equal(fleetPostingValue({...ev,emissionFactor:0}),null);
 console.log("Energy portfolio and fleet calculation tests passed.");
+
+const completeActivity={...electricity("valid","kWh",1000),emissionFactorId:"factor-id",emissionFactorSource:"Recorded source",emissionFactorUnit:"kgCO₂e/kWh",emissionFactorYear:2026,emissionFactorValue:.385,conversionFactor:1,evidenceStatus:"verified"} as EmissionActivity;
+const risk=buildRiskPortfolio([
+  completeActivity,
+  {...completeActivity,id:"overlap",isEstimated:true,dataQualityScore:50,evidenceStatus:"pending"},
+  {...completeActivity,id:"legacy",emissionFactorValue:.000385},
+  {...completeActivity,id:"old-factor",emissionFactorYear:2023},
+  {...completeActivity,id:"invalid",activityValue:NaN,facilityId:"unknown",dataQualityScore:NaN},
+],[supplier("review",55),supplier("good",70)], [site]);
+assert.equal(risk.flagged.length,4);
+assert.equal(risk.counts.quality,2);
+assert.equal(risk.counts.evidence,1);
+assert.equal(risk.counts.legacy_electricity,1);
+assert.equal(risk.counts.factor_year,1);
+assert.equal(risk.counts.inputs,1);
+assert.equal(risk.counts.allocation,1);
+assert.equal(risk.checkFirst,2);
+assert.equal(risk.invalidCalculationCount,1);
+assert.equal(risk.suppliersToReview.length,1);
+assert.equal(risk.facilityRows[0].flagged,3);
+assert.equal(risk.rows[0].priority,"clear");
+assert.equal(risk.unknownFacilityRecords,1);
+assert.equal(buildRiskPortfolio([],[],[]).flaggedRecordedTonnes,null);
+console.log("Risk portfolio review tests passed.");
