@@ -1,432 +1,144 @@
 "use client";
 
-import { useRef, useState } from "react";
+import Link from "next/link";
+import { Fragment, useMemo, useState } from "react";
+import { ArrowRight, Building2, ChevronDown, CircleDollarSign, Gauge, Plus, Search, Truck, Zap } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useDashboard } from "@/components/dashboard/providers/dashboard-provider";
-import { PageHeader } from "@/components/dashboard/shared/page-header";
-import { DataTable, DataTableBody, DataTableCell, DataTableHead, DataTableHeader, DataTableRow } from "@/components/dashboard/shared/data-table";
-import { useT } from "@/components/i18n/locale-provider";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { HelpCorner } from "@/components/ui/tooltip";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatCO2 } from "@/lib/utils";
-import { simplePaybackPeriod, netAnnualSaving } from "@/lib/calculations/engine";
-import { Building2, Truck, Users, Plus, Upload, LayoutGrid, List } from "lucide-react";
-import type { Facility, Supplier, Vehicle } from "@/types/carbon";
-import { Label } from "@/components/ui/label";
+import { useLocale } from "@/components/i18n/locale-provider";
+import { buildEnergyPortfolio, estimateElectricityCost, fleetPostingValue, formatBusinessEuro } from "@/lib/business-overview";
+import type { ElectricityMethod } from "@/lib/business-overview";
+import type { BusinessUnit, EmissionActivity, Facility, ReductionInitiative, Vehicle } from "@/types/carbon";
 
-export function ResourcesPage({ initialTab = "facilities" }: { initialTab?: "facilities" | "vehicles" | "suppliers" }) {
-  const {
-    facilities,
-    vehicles,
-    suppliers,
-    addVehicle,
-    addVehiclesBulk,
-    addFacility,
-    addSupplier,
-    logVehicleEmissions,
-    logSupplierEmissions,
-    saving,
-  } = useDashboard();
-  const t = useT();
-  const [search, setSearch] = useState("");
-  const [view, setView] = useState<"grid" | "table">("table");
-  const [showAdd, setShowAdd] = useState(false);
-  const [showFacility, setShowFacility] = useState(false);
-  const [showSupplier, setShowSupplier] = useState(false);
-  const [manufacturer, setManufacturer] = useState("");
-  const [model, setModel] = useState("");
-  const [registration, setRegistration] = useState("");
-  const [fuelType, setFuelType] = useState("Diesel");
-  const [facName, setFacName] = useState("");
-  const [facCountry, setFacCountry] = useState("Germany");
-  const [facType, setFacType] = useState("Plant");
-  const [facArea, setFacArea] = useState("1000");
-  const [supName, setSupName] = useState("");
-  const [supCountry, setSupCountry] = useState("Germany");
-  const [supCategory, setSupCategory] = useState("Raw materials");
-  const [supTco2e, setSupTco2e] = useState("");
-  const bulkRef = useRef<HTMLInputElement>(null);
+const panel="decision-panel min-w-0 rounded-2xl border p-5";
+const field="decision-field min-h-10 w-full rounded-xl border px-3 py-2 text-sm";
+const primary="decision-primary inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50";
+const secondary="decision-secondary inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold disabled:opacity-50";
 
-  const filteredVehicles = vehicles.filter((v) =>
-    `${v.manufacturer} ${v.model} ${v.registration}`.toLowerCase().includes(search.toLowerCase())
-  );
+export function ResourcesPage() {
+  const d=useDashboard();
+  return <ResourcesContent activities={d.activities} facilities={d.facilities} vehicles={d.vehicles} initiatives={d.reductionInitiatives}
+    reportingYear={d.company.reportingYear} businessUnits={d.businessUnits} loading={d.loading} saving={d.saving}
+    onAddFacility={d.addFacility} onAddVehicle={d.addVehicle} onBulk={d.addVehiclesBulk} onPost={d.logVehicleEmissions} />;
+}
 
-  const buildVehicle = (
-    mfr: string,
-    mdl: string,
-    reg: string,
-    fuel: string,
-    year: number,
-    distanceKm: number
-  ): Vehicle => {
-    const isEv = fuel.toLowerCase().includes("electric");
-    const facility = facilities[0];
-    return {
-      id: `veh-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      name: `${mfr} ${mdl}`,
-      manufacturer: mfr,
-      model: mdl,
-      category: "Light commercial",
-      fuelType: fuel,
-      registration: reg,
-      ownership: "owned",
-      facilityId: facility?.id ?? "fac-mun",
-      country: facility?.country ?? "Germany",
-      year,
-      distanceKm,
-      fuelLitres: isEv ? 0 : Math.round(distanceKm * 0.08),
-      electricityKwh: isEv ? Math.round(distanceKm * 0.2) : 0,
-      emissionFactor: isEv ? 0.385 : 2.68,
-      status: "active",
-    };
-  };
-
-  const handleAddVehicle = async () => {
-    if (!manufacturer.trim() || !model.trim()) return;
-    await addVehicle(
-      buildVehicle(
-        manufacturer.trim(),
-        model.trim(),
-        registration.trim() || `REG-${Date.now()}`,
-        fuelType,
-        new Date().getFullYear(),
-        15000
-      )
-    );
-    setManufacturer("");
-    setModel("");
-    setRegistration("");
-    setShowAdd(false);
-  };
-
-  const handleAddFacility = async () => {
-    if (!facName.trim()) return;
-    const facility: Facility = {
-      id: `fac-${Date.now()}`,
-      name: facName.trim(),
-      country: facCountry.trim() || "Germany",
-      businessUnitId: "bu-ops",
-      type: facType.trim() || "Facility",
-      floorAreaM2: Number(facArea) || 0,
-    };
-    await addFacility(facility);
-    setFacName("");
-    setFacArea("1000");
-    setShowFacility(false);
-  };
-
-  const handleAddSupplier = async () => {
-    if (!supName.trim()) return;
-    const supplier: Supplier = {
-      id: `sup-${Date.now()}`,
-      name: supName.trim(),
-      country: supCountry.trim() || "Germany",
-      category: supCategory.trim() || "Other",
-      scope3TCO2e: Number(supTco2e) || 0,
-      dataQualityScore: 65,
-      influenceScore: 50,
-      reductionOpportunity: 50,
-    };
-    await addSupplier(supplier);
-    setSupName("");
-    setSupTco2e("");
-    setShowSupplier(false);
-  };
-
-  const handleBulkFile = async (file: File) => {
-    const text = await file.text();
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (lines.length < 2) return;
-    const rows = lines.slice(1);
-    const parsed: Vehicle[] = [];
-    for (const row of rows) {
-      const cols = row.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
-      parsed.push(
-        buildVehicle(
-          cols[0] || "Unknown",
-          cols[1] || "Unknown",
-          cols[2] || `BULK-${parsed.length}`,
-          cols[3] || "Diesel",
-          Number(cols[4]) || new Date().getFullYear(),
-          Number(cols[5]) || 10000
-        )
-      );
-    }
-    if (parsed.length) await addVehiclesBulk(parsed);
-  };
-
-  const paybackYears = simplePaybackPeriod(42000, netAnnualSaving(8900, 1200)).toFixed(1);
-
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        title={initialTab === "suppliers" ? t("resourcesPage.suppliers") : t("decision.resourcesNav")}
-        description={t("pages.resources.description")}
-        tip={t("resourcesPage.tip")}
-      />
-
-      <div className="rounded-lg border border-amber-200/80 bg-amber-50/80 px-4 py-3 text-sm text-amber-950">
-        {t("resourcesPage.infoBannerBefore")}{" "}
-        <span className="font-medium">{t("resourcesPage.infoBannerAction")}</span>{" "}
-        {t("resourcesPage.infoBannerAfter")}
-      </div>
-      <Tabs defaultValue={initialTab} className="space-y-4">
-        <TabsList className="dash-tab-list h-auto w-full justify-start sm:w-auto">
-          <TabsTrigger value="facilities" className="dash-tab-trigger gap-1.5">
-            <Building2 className="h-3.5 w-3.5" />{t("resourcesPage.facilities")} ({facilities.length})
-          </TabsTrigger>
-          <TabsTrigger value="vehicles" className="dash-tab-trigger gap-1.5">
-            <Truck className="h-3.5 w-3.5" />{t("resourcesPage.vehicles")} ({vehicles.length})
-          </TabsTrigger>
-          <TabsTrigger value="suppliers" className="dash-tab-trigger gap-1.5">
-            <Users className="h-3.5 w-3.5" />{t("resourcesPage.suppliers")} ({suppliers.length})
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="facilities" className="space-y-4">
-          <Button size="sm" className="h-9 gap-1.5" onClick={() => setShowFacility((v) => !v)}>
-            <Plus className="h-3.5 w-3.5" />{t("resourcesPage.addFacility")}
-          </Button>
-          {showFacility && (
-            <div className="dash-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.name")}</Label>
-                <Input value={facName} onChange={(e) => setFacName(e.target.value)} placeholder={t("resourcesPage.placeholderMunichHq")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.country")}</Label>
-                <Input value={facCountry} onChange={(e) => setFacCountry(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.type")}</Label>
-                <Input value={facType} onChange={(e) => setFacType(e.target.value)} placeholder={t("resourcesPage.placeholderPlantOffice")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.floorArea")}</Label>
-                <Input type="number" value={facArea} onChange={(e) => setFacArea(e.target.value)} />
-              </div>
-              <div className="flex items-end gap-2">
-                <Button onClick={() => void handleAddFacility()} disabled={saving || !facName.trim()}>
-                  {saving ? t("common.saving") : t("common.save")}
-                </Button>
-                <Button variant="ghost" onClick={() => setShowFacility(false)}>{t("common.cancel")}</Button>
-              </div>
-            </div>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {facilities.map((f) => (
-              <div key={f.id} className="dash-card relative p-5 pr-11 transition-all hover:shadow-[0_8px_30px_rgba(15,23,42,0.07)]">
-                <HelpCorner content={t("resourcesPage.facilityHelp", { name: f.name, type: f.type, country: f.country, area: f.floorAreaM2.toLocaleString() })} />
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand/10 text-brand-dark">
-                  <Building2 className="h-5 w-5" />
-                </div>
-                <Badge variant="secondary" className="mt-3 text-[10px]">{f.type}</Badge>
-                <p className="mt-2 font-semibold">{f.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{f.country} · {f.floorAreaM2.toLocaleString()} m²</p>
-              </div>
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="vehicles" className="space-y-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <Input placeholder={t("resourcesPage.searchVehicles")} value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm border-border/60 shadow-none" />
-            <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => setView(view === "table" ? "grid" : "table")}>
-              {view === "table" ? <LayoutGrid className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
-              {view === "table" ? t("resourcesPage.grid") : t("resourcesPage.table")}
-            </Button>
-            <Button size="sm" className="h-9 gap-1.5" onClick={() => setShowAdd((v) => !v)}>
-              <Plus className="h-3.5 w-3.5" />{t("resourcesPage.addVehicle")}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 gap-1.5"
-              onClick={() => bulkRef.current?.click()}
-              disabled={saving}
-            >
-              <Upload className="h-3.5 w-3.5" />{t("resourcesPage.bulkUpload")}
-            </Button>
-            <input
-              ref={bulkRef}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleBulkFile(f);
-                e.target.value = "";
-              }}
-            />
-          </div>
-
-          {showAdd && (
-            <div className="dash-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.manufacturer")}</Label>
-                <Input value={manufacturer} onChange={(e) => setManufacturer(e.target.value)} placeholder={t("resourcesPage.placeholderVolvo")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.model")}</Label>
-                <Input value={model} onChange={(e) => setModel(e.target.value)} placeholder={t("resourcesPage.placeholderModel")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.registration")}</Label>
-                <Input value={registration} onChange={(e) => setRegistration(e.target.value)} placeholder={t("resourcesPage.placeholderReg")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.fuelType")}</Label>
-                <Input value={fuelType} onChange={(e) => setFuelType(e.target.value)} placeholder={t("resourcesPage.placeholderDiesel")} />
-              </div>
-              <div className="flex items-end gap-2">
-                <Button onClick={() => void handleAddVehicle()} disabled={saving || !manufacturer || !model}>
-                  {saving ? t("common.saving") : t("common.save")}
-                </Button>
-                <Button variant="ghost" onClick={() => setShowAdd(false)}>{t("common.cancel")}</Button>
-              </div>
-              <p className="sm:col-span-2 lg:col-span-5 text-xs text-muted-foreground">
-                {t("resourcesPage.csvFormat")}
-              </p>
-            </div>
-          )}
-
-          {view === "table" ? (
-            <DataTable tip={t("resourcesPage.vehiclesTableTip")}>
-              <table className="w-full">
-                <DataTableHeader>
-                  <DataTableHead>{t("resourcesPage.vehicle")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.category")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.fuel")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.distance")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.fuelElec")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.estEmissions")}</DataTableHead>
-                  <DataTableHead>{t("resourcesPage.action")}</DataTableHead>
-                </DataTableHeader>
-                <DataTableBody>
-                  {filteredVehicles.map((v) => {
-                    const emissions = v.fuelLitres * v.emissionFactor / 1000 + v.electricityKwh * 0.000385;
-                    return (
-                      <DataTableRow key={v.id}>
-                        <DataTableCell>
-                          <p className="font-medium">{v.manufacturer} {v.model}</p>
-                          <p className="text-xs text-muted-foreground">{v.registration}</p>
-                        </DataTableCell>
-                        <DataTableCell>{v.category}</DataTableCell>
-                        <DataTableCell><Badge variant={v.fuelType.includes("electric") ? "success" : "secondary"} className="text-[10px]">{v.fuelType}</Badge></DataTableCell>
-                        <DataTableCell>{v.distanceKm.toLocaleString()} km</DataTableCell>
-                        <DataTableCell>{v.fuelLitres ? `${v.fuelLitres}L` : `${v.electricityKwh} kWh`}</DataTableCell>
-                        <DataTableCell className="dash-num">{formatCO2(emissions)}</DataTableCell>
-                        <DataTableCell>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-[11px]"
-                            disabled={saving}
-                            onClick={() => void logVehicleEmissions(v)}
-                          >
-                            {t("resourcesPage.addToInventory")}
-                          </Button>
-                        </DataTableCell>
-                      </DataTableRow>
-                    );
-                  })}
-                </DataTableBody>
-              </table>
-            </DataTable>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {filteredVehicles.map((v) => (
-                <div key={v.id} className="dash-card relative space-y-3 p-4 pr-11">
-                  <HelpCorner content={t("resourcesPage.vehicleHelp", { vehicle: `${v.manufacturer} ${v.model}`, registration: v.registration, fuel: v.fuelType })} />
-                  <p className="font-semibold">{v.manufacturer} {v.model}</p>
-                  <p className="text-xs text-muted-foreground">{v.registration}</p>
-                  <Badge className="mt-2" variant={v.fuelType.includes("electric") ? "success" : "secondary"}>{v.fuelType}</Badge>
-                  <Button size="sm" variant="outline" className="w-full" disabled={saving} onClick={() => void logVehicleEmissions(v)}>
-                    {t("resourcesPage.addToInventory")}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="dash-card relative border-brand/20 bg-brand/5 p-5 pr-12">
-            <HelpCorner content={t("resourcesPage.evOpportunityDesc", { years: paybackYears })} />
-            <p className="font-semibold">{t("resourcesPage.evOpportunity")}</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("resourcesPage.evOpportunityDesc", { years: paybackYears })}
-            </p>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="suppliers" className="space-y-4">
-          <Button size="sm" className="h-9 gap-1.5" onClick={() => setShowSupplier((v) => !v)}>
-            <Plus className="h-3.5 w-3.5" />{t("resourcesPage.addSupplier")}
-          </Button>
-          {showSupplier && (
-            <div className="dash-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.name")}</Label>
-                <Input value={supName} onChange={(e) => setSupName(e.target.value)} placeholder={t("resourcesPage.placeholderSteelCo")} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.country")}</Label>
-                <Input value={supCountry} onChange={(e) => setSupCountry(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.category")}</Label>
-                <Input value={supCategory} onChange={(e) => setSupCategory(e.target.value)} />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("resourcesPage.scope3Tco2e")}</Label>
-                <Input type="number" step="any" value={supTco2e} onChange={(e) => setSupTco2e(e.target.value)} placeholder="120" />
-              </div>
-              <div className="flex items-end gap-2">
-                <Button onClick={() => void handleAddSupplier()} disabled={saving || !supName.trim()}>
-                  {saving ? t("common.saving") : t("common.save")}
-                </Button>
-                <Button variant="ghost" onClick={() => setShowSupplier(false)}>{t("common.cancel")}</Button>
-              </div>
-            </div>
-          )}
-          <DataTable tip={t("resourcesPage.suppliersTableTip")}>
-            <table className="w-full">
-              <DataTableHeader>
-                <DataTableHead>{t("resourcesPage.supplier")}</DataTableHead>
-                <DataTableHead>{t("resourcesPage.country")}</DataTableHead>
-                <DataTableHead>{t("resourcesPage.category")}</DataTableHead>
-                <DataTableHead>{t("resourcesPage.scope3Tco2e")}</DataTableHead>
-                <DataTableHead>{t("resourcesPage.dataQuality")}</DataTableHead>
-                <DataTableHead>{t("resourcesPage.action")}</DataTableHead>
-              </DataTableHeader>
-              <DataTableBody>
-                {suppliers.map((s) => (
-                  <DataTableRow key={s.id}>
-                    <DataTableCell className="font-medium">{s.name}</DataTableCell>
-                    <DataTableCell>{s.country}</DataTableCell>
-                    <DataTableCell>{s.category}</DataTableCell>
-                    <DataTableCell className="dash-num">{s.scope3TCO2e.toLocaleString()}</DataTableCell>
-                    <DataTableCell><Badge variant="secondary">{s.dataQualityScore}%</Badge></DataTableCell>
-                    <DataTableCell>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-[11px]"
-                        disabled={saving || s.scope3TCO2e <= 0}
-                        title={s.scope3TCO2e <= 0 ? t("resourcesPage.setScope3First") : t("resourcesPage.postToInventory")}
-                        onClick={() => void logSupplierEmissions(s)}
-                      >
-                        {t("resourcesPage.addToInventory")}
-                      </Button>
-                    </DataTableCell>
-                  </DataTableRow>
-                ))}
-              </DataTableBody>
-            </table>
-          </DataTable>
-        </TabsContent>
-      </Tabs>
+export function ResourcesContent({activities,facilities,vehicles,initiatives,reportingYear,businessUnits=[],loading=false,saving=false,
+  onAddFacility,onAddVehicle,onBulk,onPost,opportunitiesHref="/dashboard/reduction-planner",demo=false}:{
+  activities:EmissionActivity[]; facilities:Facility[]; vehicles:Vehicle[]; initiatives:ReductionInitiative[]; reportingYear:number;
+  businessUnits?:BusinessUnit[]; loading?:boolean; saving?:boolean; onAddFacility?:(f:Facility)=>Promise<void>; onAddVehicle?:(v:Vehicle)=>Promise<void>; onBulk?:(v:Vehicle[])=>Promise<void>; onPost?:(v:Vehicle,period:string)=>Promise<void>; opportunitiesHref?:string; demo?:boolean;
+}) {
+  const {locale,t}=useLocale();
+  const tr=(en:string,de:string)=>locale==="de"?de:en;
+  const n=new Intl.NumberFormat(locale==="de"?"de-DE":"en-IE",{maximumFractionDigits:1});
+  const num=(v:number|null)=>v===null?"—":n.format(v);
+  const money=(v:number|null)=>v===null?"—":formatBusinessEuro(v,locale);
+  const [year,setYear]=useState(String(reportingYear));
+  const [facilityId,setFacility]=useState("all");
+  const [method,setMethod]=useState<ElectricityMethod>("location_based");
+  const [tariff,setTariff]=useState(demo?"0.20":"");
+  const [reduction,setReduction]=useState(10);
+  const [tab,setTab]=useState<"facilities"|"fleet">("facilities");
+  const [form,setForm]=useState<"facility"|"vehicle"|"bulk"|null>(null);
+  const [query,setQuery]=useState("");
+  const [expanded,setExpanded]=useState<string|null>(null);
+  const portfolio=useMemo(()=>buildEnergyPortfolio(activities,facilities,initiatives,year,facilityId,method),[activities,facilities,initiatives,year,facilityId,method]);
+  const years=[...new Set([String(reportingYear),...activities.filter(a=>/^\d{4}-\d{2}$/.test(a.period)).map(a=>a.period.slice(0,4))])].sort().reverse();
+  const byMonth=new Map(portfolio.monthly.map(m=>[m.period,m.kwh]));
+  const trend=year==="all"?portfolio.monthly.map(m=>({period:m.period,value:m.kwh/1000})):Array.from({length:12},(_,i)=>{const period=year+"-"+String(i+1).padStart(2,"0");return {period,value:byMonth.has(period)?(byMonth.get(period)??0)/1000:null};});
+  const scenario=tariff.trim()?estimateElectricityCost(portfolio.totalKwh,Number(tariff),reduction):null;
+  const visibleVehicles=vehicles.filter(v=>(facilityId==="all"||v.facilityId===facilityId)&&(!query.trim()||(v.name+" "+v.manufacturer+" "+v.model+" "+v.registration+" "+v.fuelType).toLowerCase().includes(query.trim().toLowerCase())));
+  const stats=[
+    {title:tr("Recorded electricity","Erfasster Stromverbrauch"),value:portfolio.totalKwh===null?"—":num(portfolio.totalKwh/1000)+" MWh",detail:tr(portfolio.recordCount+" valid activity records",portfolio.recordCount+" gültige Aktivitätsdaten"),icon:Zap},
+    {title:tr("Facility coverage","Standortabdeckung"),value:portfolio.facilityRows.filter(f=>f.kwh!==null).length+" / "+portfolio.facilityRows.length,detail:tr("Facilities with records in selection","Standorte mit Daten in Auswahl"),icon:Building2},
+    {title:tr("Energy savings potential","Energieeinsparpotenzial"),value:money(portfolio.savings),detail:tr(portfolio.opportunities+" open energy initiatives · annual net estimate",portfolio.opportunities+" offene Energiemaßnahmen · jährliche Nettoschätzung"),icon:CircleDollarSign},
+    {title:tr("Fleet assets","Fuhrpark"),value:num(vehicles.filter(v=>(facilityId==="all"||v.facilityId===facilityId)&&v.status==="active").length),detail:tr("Active registered vehicles","Aktive registrierte Fahrzeuge"),icon:Truck},
+  ];
+  const monthLabel=(period:string)=>new Intl.DateTimeFormat(locale==="de"?"de-DE":"en",{month:"short",...(year==="all"?{year:"2-digit"}:{}),timeZone:"UTC"}).format(new Date(period+"-01T00:00:00Z"));
+  if(loading)return <div className={panel} role="status">{t("common.loading")}</div>;
+  return <div className="decision-overview space-y-5 text-[#eff4ed]">
+    <header className="flex flex-wrap items-end justify-between gap-4"><div><h1 className="text-[clamp(1.85rem,3vw,2.5rem)] font-semibold tracking-[-0.045em]">{tr("Energy & resource intelligence","Energie- & Ressourcenanalyse")}</h1><p className="mt-1.5 text-sm text-[#aeb9ae]">{tr("Understand electricity use, facility demand and energy-saving opportunities.","Stromverbrauch, Standortbedarf und Energieeinsparpotenziale verstehen.")}</p></div>
+      <Link href="/dashboard/data-collection" className={primary}><Plus className="h-4 w-4"/>{tr("Record energy activity","Energiedaten erfassen")}</Link></header>
+    <div className={panel+" grid gap-3 sm:grid-cols-3"}>
+      <div><label htmlFor="energy-year" className="mb-1.5 block text-xs font-medium text-[#b4c1b5]">{tr("Reporting year","Berichtsjahr")}</label><select id="energy-year" className={field} value={year} onChange={e=>setYear(e.target.value)}><option value="all">{tr("All years","Alle Jahre")}</option>{years.map(y=><option key={y}>{y}</option>)}</select></div>
+      <div><label htmlFor="energy-facility" className="mb-1.5 block text-xs font-medium text-[#b4c1b5]">{tr("Facility","Standort")}</label><select id="energy-facility" className={field} value={facilityId} onChange={e=>{setFacility(e.target.value);setExpanded(null);}}><option value="all">{tr("All facilities","Alle Standorte")}</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></div>
+      <div><label htmlFor="energy-method" className="mb-1.5 block text-xs font-medium text-[#b4c1b5]">{tr("Electricity accounting method","Strombilanzierungsmethode")}</label><select id="energy-method" className={field} value={method} onChange={e=>setMethod(e.target.value as ElectricityMethod)}><option value="location_based">{tr("Location-based","Standortbezogen")}</option><option value="market_based">{tr("Market-based","Marktbezogen")}</option><option value="other">{tr("Other recorded methods","Andere erfasste Methoden")}</option></select></div>
+      <p className="sm:col-span-3 text-xs text-[#a3ada5]">{tr("Electricity records are separated by reporting method to avoid combining market- and location-based amounts. Savings estimates are workspace-wide; fleet counts use the facility filter only. Other fuels and equipment telemetry are not included in electricity totals.","Stromdaten werden nach Bilanzierungsmethode getrennt, um markt- und standortbezogene Mengen nicht zu addieren. Einsparschätzungen gelten für den Arbeitsbereich; der Fuhrpark folgt nur dem Standortfilter. Andere Brennstoffe und Gerätetelemetrie sind nicht in Stromsummen enthalten.")}</p>
     </div>
-  );
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{stats.map(({title,value,detail,icon:Icon},i)=><section key={title} className={panel+" flex min-h-[155px] flex-col justify-between gap-3 "+(i===2?"decision-savings-hero":"")}><div className="flex items-start justify-between gap-3"><p className="text-sm font-medium text-[#c4cdc3]">{title}</p><Icon className="h-5 w-5 shrink-0 text-[#a7e984]" aria-hidden/></div><div><p className={"break-words font-semibold leading-tight tracking-[-0.045em] tabular-nums "+(i===2?"text-[clamp(1.85rem,3vw,2.75rem)] text-[#e1fbd3]":"text-[clamp(1.5rem,2.3vw,2.15rem)] text-white")}>{value}</p><p className="mt-2 text-xs text-[#aeb9ae]">{detail}</p></div></section>)}</div>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <section className={panel}>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">{tr("Electricity consumption trend","Stromverbrauch im Verlauf")}</h2><p className="mt-1 text-xs text-[#aeb9ae]">{tr("Recorded MWh by reporting month · missing months are not zeros","Erfasste MWh je Berichtsmonat · fehlende Monate sind keine Nullen")}</p></div><span className="rounded-full border border-[#455a3e] bg-[#283927] px-2.5 py-1 text-xs text-[#b5ef86]">{portfolio.monthly.length} {tr("months recorded","Monate erfasst")}</span></div>
+        {portfolio.monthly.length?<div className="mt-4 h-[250px] min-w-0" role="img" aria-label={tr("Monthly electricity consumption chart","Monatliches Stromverbrauchsdiagramm")}><ResponsiveContainer width="100%" height="100%"><BarChart data={trend} margin={{top:12,right:8,left:0,bottom:8}}><CartesianGrid stroke="#39423a" vertical={false} strokeDasharray="4 4"/><XAxis dataKey="period" tickFormatter={monthLabel} tick={{fill:"#aeb9ae",fontSize:11}} axisLine={false} tickLine={false}/><YAxis tickFormatter={(v:number)=>num(v)} tick={{fill:"#aeb9ae",fontSize:11}} axisLine={false} tickLine={false} width={46}/><Tooltip contentStyle={{background:"#1d251e",border:"1px solid #465648",borderRadius:10,color:"#eef3ee"}} cursor={{fill:"#82d65312"}} labelFormatter={label=>monthLabel(String(label))} formatter={(v:number)=>[num(v)+" MWh",tr("Electricity","Strom")]}/><Bar dataKey="value" fill="#82d653" radius={[5,5,0,0]} maxBarSize={44} isAnimationActive={false}/></BarChart></ResponsiveContainer></div>:<div className="mt-5 flex h-[250px] items-center justify-center rounded-xl bg-[#171e18] p-6 text-center text-sm text-[#aeb9ae]">{tr("No valid electricity quantities match these filters.","Keine gültigen Strommengen entsprechen diesen Filtern.")}</div>}
+        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-[#aeb9ae]"><span>{portfolio.flaggedCount} {tr("estimated or low-quality records","geschätzte oder minderwertige Datensätze")}</span>{portfolio.excludedCount>0&&<span className="text-[#edbb7a]">{portfolio.excludedCount} {tr("excluded: unsupported unit or invalid quantity","ausgeschlossen: ungültige Einheit oder Menge")}</span>}</div>
+      </section>
+      <section className={panel}>
+        <h2 className="text-lg font-semibold">{tr("Electricity cost scenario","Stromkostenszenario")}</h2><p className="mt-1 text-xs text-[#aeb9ae]">{tr("Actual invoices are not connected. Enter a tariff to model variable electricity cost for this selection.","Rechnungen sind nicht angebunden. Tarif eingeben, um variable Stromkosten für die Auswahl zu modellieren.")}</p>
+        <label htmlFor="energy-tariff" className="mt-4 mb-1.5 block text-xs text-[#c4cdc3]">{tr("Assumed electricity tariff (€/kWh)","Angenommener Stromtarif (€/kWh)")}</label><input id="energy-tariff" type="number" step="any" min="0" placeholder="0.20" className={field} value={tariff} onChange={e=>setTariff(e.target.value)}/>
+        <div className="mt-4 flex items-center justify-between gap-2"><label htmlFor="energy-reduction" className="text-xs text-[#c4cdc3]">{tr("Consumption reduction scenario","Szenario Verbrauchsreduzierung")}</label><span className="text-sm font-semibold text-[#b5ef86]">{reduction}%</span></div><input id="energy-reduction" type="range" min="0" max="100" step="1" value={reduction} onChange={e=>setReduction(Number(e.target.value))} className="mt-2 w-full accent-[#82d653]"/>
+        <div className="mt-4 grid grid-cols-2 gap-3"><div className="rounded-xl border border-[#3c473d] bg-[#171e18] p-3"><p className="text-xs text-[#aeb9ae]">{tr("Modeled base cost","Modellierte Ausgangskosten")}</p><p className="mt-1 break-words text-xl font-semibold tabular-nums">{money(scenario?.base??null)}</p></div><div className="rounded-xl border border-[#43643b] bg-[#253925] p-3"><p className="text-xs text-[#c4cdc3]">{tr("Modeled savings","Modellierte Einsparung")}</p><p className="mt-1 break-words text-xl font-semibold text-[#b5ef86] tabular-nums">{money(scenario?.saving??null)}</p></div></div>
+        <p className="mt-3 text-xs leading-relaxed text-[#aeb9ae]">{tr("Scenario only · excludes fixed charges, taxes, demand fees and implementation costs; not realized savings.","Nur Szenario · ohne Fixkosten, Steuern, Leistungsentgelte und Umsetzungskosten; keine realisierte Einsparung.")}</p>
+      </section>
+    </div>
+    <section className={panel}><h2 className="text-lg font-semibold">{tr("Other recorded energy & fuel","Weitere erfasste Energie & Kraftstoffe")}</h2><p className="mt-1 text-xs text-[#aeb9ae]">{tr("Separate quantities in compatible units; never combined with electricity or converted using guessed heating values.","Getrennte Mengen in kompatiblen Einheiten; keine Addition mit Strom oder Umrechnung mit geschätzten Heizwerten.")}</p><div className="mt-4 grid gap-3 sm:grid-cols-3">{[
+      {label:tr("Stationary fuel energy","Stationäre Brennstoffenergie"),value:portfolio.stationaryKwh===null?"—":num(portfolio.stationaryKwh/1000)+" MWh"},
+      {label:tr("Purchased heat / steam","Bezogene Wärme / Dampf"),value:portfolio.heatKwh===null?"—":num(portfolio.heatKwh/1000)+" MWh"},
+      {label:tr("Mobile liquid fuel","Mobile Flüssigkraftstoffe"),value:portfolio.mobileLitres===null?"—":num(portfolio.mobileLitres)+" L"}
+    ].map(item=><div key={item.label} className="rounded-xl border border-[#39423a] bg-[#171e18] p-3"><p className="text-xs text-[#aeb9ae]">{item.label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{item.value}</p></div>)}</div></section>
+    <section className="decision-insight flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4"><div className="flex min-w-0 items-start gap-3"><Gauge className="mt-0.5 h-5 w-5 shrink-0 text-[#9be476]"/><div><h2 className="font-semibold">{tr("Energy-saving initiatives","Energieeinsparmaßnahmen")}</h2><p className="mt-1 text-xs text-[#b4c4b1]">{tr("Review the actual recorded initiatives and their estimated cost, net savings and payback separately from the tariff model.","Erfasste Maßnahmen und ihre geschätzten Kosten, Nettoeinsparung und Amortisation getrennt vom Tarifmodell prüfen.")}</p></div></div><Link href={opportunitiesHref} className={primary}>{tr("Review savings initiatives","Einsparmaßnahmen prüfen")}<ArrowRight className="h-4 w-4"/></Link></section>
+    <section className={panel}>
+      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">{tr("Resource directory","Ressourcenverzeichnis")}</h2><p className="mt-1 text-xs text-[#aeb9ae]">{tr("Manage sites and fleet separately from calculated inventory records.","Standorte und Fuhrpark getrennt von berechneten Inventardaten verwalten.")}</p></div><div className="flex flex-wrap gap-2">{onAddFacility?tab==="facilities"?<button className={primary} type="button" onClick={()=>setForm(form==="facility"?null:"facility")}><Plus className="h-4 w-4"/>{t("resourcesPage.addFacility")}</button>:<><button className={primary} type="button" onClick={()=>setForm(form==="vehicle"?null:"vehicle")}><Plus className="h-4 w-4"/>{t("resourcesPage.addVehicle")}</button>{onBulk&&<button className={secondary} type="button" onClick={()=>setForm(form==="bulk"?null:"bulk")}>{t("resourcesPage.bulkUpload")}</button>}</>:<Link href="/dashboard/resources" className={secondary}>{tr("Open workspace to manage resources","Zum Arbeitsbereich für Ressourcen")}<ArrowRight className="h-4 w-4"/></Link>}</div></div>
+      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={tr("Resource view","Ressourcenansicht")}>{(["facilities","fleet"] as const).map(v=><button type="button" key={v} aria-pressed={tab===v} onClick={()=>{setTab(v);setForm(null);setExpanded(null);}} className={"rounded-xl border px-4 py-2 text-sm font-semibold "+(tab===v?"border-[#82d653] bg-[#293e25] text-[#b5ef86]":"border-[#39423a] bg-[#202623] text-[#c4cdc3]")}>{v==="facilities"?t("resourcesPage.facilities"):tr("Fleet","Fuhrpark")}</button>)}</div>
+      {form==="facility"&&onAddFacility&&<FacilityForm units={businessUnits} saving={saving} onCancel={()=>setForm(null)} onSave={async f=>{await onAddFacility(f);setForm(null);}}/>}
+      {form==="vehicle"&&onAddVehicle&&<VehicleForm facilities={facilities} saving={saving} onCancel={()=>setForm(null)} onSave={async v=>{await onAddVehicle(v);setForm(null);}}/>}
+      {form==="bulk"&&onBulk&&<FleetImport facilities={facilities} vehicles={vehicles} saving={saving} onCancel={()=>setForm(null)} onSave={async v=>{await onBulk(v);setForm(null);}}/>}
+      {tab==="facilities"?<><div className="mt-5 overflow-x-auto"><table className="w-full min-w-[660px] text-left text-sm"><thead className="border-b border-[#39423a] text-xs text-[#aeb9ae]"><tr><th className="pb-3 pr-3">{tr("Facility","Standort")}</th><th className="pb-3 pr-3">{t("resourcesPage.country")}</th><th className="pb-3 pr-3">{t("resourcesPage.floorArea")}</th><th className="pb-3 pr-3">{tr("Electricity (MWh)","Strom (MWh)")}</th><th className="pb-3 pr-3">{tr("kWh / m²","kWh / m²")}</th><th className="pb-3">{tr("Months recorded","Monate erfasst")}</th></tr></thead><tbody>{portfolio.facilityRows.map(f=><tr key={f.id} className="border-b border-[#343c35]"><th scope="row" className="py-3.5 pr-3 font-medium"><span className="block">{f.name}</span><span className="mt-0.5 block text-xs font-normal text-[#a3ada5]">{f.type}</span></th><td className="py-3.5 pr-3">{f.country}</td><td className="py-3.5 pr-3 tabular-nums">{num(Number.isFinite(f.floorAreaM2)&&f.floorAreaM2>0?f.floorAreaM2:null)}</td><td className="py-3.5 pr-3 font-semibold text-[#b5ef86] tabular-nums">{num(f.kwh===null?null:f.kwh/1000)}</td><td className="py-3.5 pr-3 tabular-nums">{num(f.intensity)}</td><td className="py-3.5 tabular-nums">{f.months}</td></tr>)}</tbody></table>{!portfolio.facilityRows.length&&<p className="p-4 text-sm text-[#aeb9ae]">{tr("No facilities recorded.","Keine Standorte erfasst.")}</p>}</div><p className="mt-3 text-xs text-[#aeb9ae]">{tr("Intensity is recorded electricity divided by floor area for the selected reporting period. Site type and data coverage differ; this is not an equipment efficiency ranking.","Intensität ist erfasster Stromverbrauch geteilt durch Fläche im gewählten Berichtszeitraum. Standorttypen und Datenabdeckung unterscheiden sich; kein Effizienzranking für Geräte.")}</p>{portfolio.unknownKwh!==null&&<p className="mt-2 text-xs text-[#edbb7a]">{num(portfolio.unknownKwh/1000)} MWh {tr("belong to unknown or unassigned facilities.","gehören zu unbekannten oder nicht zugeordneten Standorten.")}</p>}</>:<>
+      <div className="relative mt-4 max-w-md"><Search className="absolute left-3 top-3 h-4 w-4 text-[#9cab9e]" aria-hidden/><input aria-label={tr("Search fleet","Fuhrpark suchen")} className={field+" pl-9"} placeholder={tr("Search fleet","Fuhrpark suchen")} value={query} onChange={e=>setQuery(e.target.value)}/></div>
+      <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-[#39423a] text-xs text-[#aeb9ae]"><tr><th className="pb-3 pr-3">{t("resourcesPage.vehicle")}</th><th className="pb-3 pr-3">{tr("Facility","Standort")}</th><th className="pb-3 pr-3">{t("resourcesPage.fuel")}</th><th className="pb-3 pr-3">{t("resourcesPage.distance")}</th><th className="pb-3 pr-3">{tr("Recorded fuel (L)","Erfasster Kraftstoff (L)")}</th><th className="pb-3 pr-3">{tr("Recorded charge (kWh)","Erfasster Ladestrom (kWh)")}</th><th className="pb-3">{tr("Details","Details")}</th></tr></thead><tbody>{visibleVehicles.map(v=><Fragment key={v.id}><tr className="border-b border-[#343c35]"><th scope="row" className="py-3.5 pr-3 font-medium"><span className="block">{v.manufacturer} {v.model}</span><span className="mt-0.5 block text-xs font-normal text-[#a3ada5]">{v.registration}</span></th><td className="py-3.5 pr-3">{facilities.find(f=>f.id===v.facilityId)?.name??"—"}</td><td className="py-3.5 pr-3">{v.fuelType}</td><td className="py-3.5 pr-3 tabular-nums">{num(Number.isFinite(v.distanceKm)&&v.distanceKm>0?v.distanceKm:null)} km</td><td className="py-3.5 pr-3 tabular-nums">{num(Number.isFinite(v.fuelLitres)&&v.fuelLitres>0?v.fuelLitres:null)}</td><td className="py-3.5 pr-3 tabular-nums">{num(Number.isFinite(v.electricityKwh)&&v.electricityKwh>0?v.electricityKwh:null)}</td><td className="py-3.5"><button type="button" className="decision-secondary rounded-lg p-2" aria-label={tr("Details for ","Details für ")+v.registration} aria-expanded={expanded===v.id} onClick={()=>setExpanded(expanded===v.id?null:v.id)}><ChevronDown className={"h-4 w-4 "+(expanded===v.id?"rotate-180":"")}/></button></td></tr>{expanded===v.id&&<tr><td colSpan={7} className="py-3"><FleetDetail vehicle={v} activities={activities} facility={facilities.find(f=>f.id===v.facilityId)} saving={saving} onPost={onPost}/></td></tr>}</Fragment>)}</tbody></table>{!visibleVehicles.length&&<p className="p-4 text-sm text-[#aeb9ae]">{tr("No vehicles match the selection.","Keine Fahrzeuge entsprechen der Auswahl.")}</p>}</div><p className="mt-3 text-xs text-[#aeb9ae]">{tr("Fleet master values have no reporting period of their own and are not included until explicitly posted. A dash represents no positive recorded value; mixed fuel and charge should be logged separately in Data Collection.","Fuhrparkstammdaten haben keinen eigenen Berichtszeitraum und werden erst nach expliziter Buchung berücksichtigt. Ein Strich bedeutet keinen positiven erfassten Wert; gemischte Kraftstoff- und Ladewerte separat in der Datenerfassung buchen.")}</p></>}
+    </section>
+  </div>;
+}
+
+function FacilityForm({units,onSave,onCancel,saving}:{units:BusinessUnit[];onSave:(f:Facility)=>Promise<void>;onCancel:()=>void;saving:boolean}){
+  const {t,locale}=useLocale();const tr=(en:string,de:string)=>locale==="de"?de:en;const [f,setF]=useState({name:"",country:"",type:"",area:"",unit:units[0]?.id??"bu-ops"});const [error,setError]=useState(false);
+  return <form className="mt-4 space-y-3 rounded-xl border border-[#39423a] bg-[#171e18] p-4" onSubmit={async e=>{e.preventDefault();if(!f.name.trim()||!f.country.trim()||!f.type.trim()||!Number.isFinite(Number(f.area))||Number(f.area)<0||saving)return;setError(false);try{await onSave({id:"fac-"+crypto.randomUUID(),name:f.name.trim(),country:f.country.trim(),type:f.type.trim(),floorAreaM2:Number(f.area),businessUnitId:f.unit});}catch{setError(true);}}}>
+    <h3 className="font-semibold">{t("resourcesPage.addFacility")}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[{key:"name",label:t("resourcesPage.name")},{key:"country",label:t("resourcesPage.country")},{key:"type",label:t("resourcesPage.type")},{key:"area",label:t("resourcesPage.floorArea")}].map(({key,label})=>{const k=key as "name"|"country"|"type"|"area";return <div key={key}><label className="mb-1.5 block text-xs text-[#c4cdc3]" htmlFor={"fac-"+key}>{label}</label><input id={"fac-"+key} className={field} required={key!=="area"} type={key==="area"?"number":"text"} min={key==="area"?0:undefined} step={key==="area"?"any":undefined} value={f[k]} onChange={e=>setF(prev=>({...prev,[k]:e.target.value}))}/></div>;})}
+    {units.length>0&&<div><label htmlFor="fac-unit" className="mb-1.5 block text-xs text-[#c4cdc3]">{tr("Business unit","Geschäftseinheit")}</label><select id="fac-unit" className={field} value={f.unit} onChange={e=>setF(prev=>({...prev,unit:e.target.value}))}>{units.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}</div>
+    <p className="text-xs text-[#aeb9ae]">{tr("Leave floor area blank if unknown; intensity will remain unavailable.","Fläche bei unbekannt leer lassen; Intensität bleibt nicht verfügbar.")}</p>{error&&<p role="alert" className="text-sm text-[#edbb7a]">{tr("Could not save facility.","Standort konnte nicht gespeichert werden.")}</p>}<div className="flex gap-2"><button type="submit" className={primary} disabled={saving}>{saving?t("common.saving"):t("common.save")}</button><button type="button" className={secondary} onClick={onCancel}>{t("common.cancel")}</button></div>
+  </form>;
+}
+
+function VehicleForm({facilities,onSave,onCancel,saving}:{facilities:Facility[];onSave:(v:Vehicle)=>Promise<void>;onCancel:()=>void;saving:boolean}){
+  const {t,locale}=useLocale();const tr=(en:string,de:string)=>locale==="de"?de:en;const [f,setF]=useState({manufacturer:"",model:"",registration:"",fuelType:"",year:"",distance:"",fuel:"",electricity:"",factor:"",facilityId:facilities[0]?.id??""});const [error,setError]=useState(false);
+  return <form className="mt-4 space-y-3 rounded-xl border border-[#39423a] bg-[#171e18] p-4" onSubmit={async e=>{e.preventDefault();const facility=facilities.find(x=>x.id===f.facilityId);if(!facility||!f.manufacturer.trim()||!f.model.trim()||!f.registration.trim()||!f.fuelType.trim()||!f.year.trim()||!Number.isInteger(Number(f.year))||Number(f.year)<1900||![f.distance,f.fuel,f.electricity,f.factor].every(v=>Number.isFinite(Number(v))&&Number(v)>=0)||saving)return;setError(false);try{await onSave({id:"veh-"+crypto.randomUUID(),name:f.manufacturer.trim()+" "+f.model.trim(),manufacturer:f.manufacturer.trim(),model:f.model.trim(),registration:f.registration.trim(),fuelType:f.fuelType.trim(),year:Number(f.year),distanceKm:Number(f.distance),fuelLitres:Number(f.fuel),electricityKwh:Number(f.electricity),emissionFactor:Number(f.factor),facilityId:facility.id,country:facility.country,category:"Vehicle",ownership:"owned",status:"active"});}catch{setError(true);}}}>
+    <h3 className="font-semibold">{t("resourcesPage.addVehicle")}</h3><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[
+      {key:"manufacturer",label:t("resourcesPage.manufacturer")},{key:"model",label:t("resourcesPage.model")},{key:"registration",label:t("resourcesPage.registration")},{key:"fuelType",label:t("resourcesPage.fuelType")},{key:"year",label:tr("Model year","Modelljahr")},{key:"distance",label:tr("Recorded distance (km)","Erfasste Strecke (km)")},{key:"fuel",label:tr("Recorded fuel (L)","Erfasster Kraftstoff (L)")},{key:"electricity",label:tr("Recorded charge (kWh)","Erfasster Ladestrom (kWh)")},{key:"factor",label:tr("Factor (kg CO₂e/L or kWh)","Faktor (kg CO₂e/L oder kWh)")}
+    ].map(({key,label},i)=>{const k=key as Exclude<keyof typeof f,"facilityId">;return <div key={key}><label className="mb-1.5 block text-xs text-[#c4cdc3]" htmlFor={"veh-"+key}>{label}</label><input id={"veh-"+key} className={field} required={i<5} type={i>=4?"number":"text"} min={i===4?1900:i>4?0:undefined} step={i===4?1:i>4?"any":undefined} value={f[k]} onChange={e=>setF(prev=>({...prev,[k]:e.target.value}))}/></div>;})}
+    <div><label htmlFor="veh-facility" className="mb-1.5 block text-xs text-[#c4cdc3]">{tr("Facility","Standort")}</label><select id="veh-facility" className={field} value={f.facilityId} onChange={e=>setF(prev=>({...prev,facilityId:e.target.value}))} required><option value="">{tr("Select facility","Standort wählen")}</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></div></div>
+    <p className="text-xs text-[#aeb9ae]">{tr("Unknown consumption or factor may be left blank. No assumed mileage or fuel efficiency is created. Mixed fuel and electricity must be recorded separately in Data Collection.","Unbekannte Verbrauchsmengen oder Faktoren können leer bleiben. Es werden keine Fahrstrecken oder Verbrauchswerte angenommen. Gemischte Kraftstoff- und Strommengen separat erfassen.")}</p>{error&&<p role="alert" className="text-sm text-[#edbb7a]">{tr("Could not save vehicle.","Fahrzeug konnte nicht gespeichert werden.")}</p>}<div className="flex gap-2"><button type="submit" className={primary} disabled={saving||!facilities.length}>{saving?t("common.saving"):t("common.save")}</button><button type="button" className={secondary} onClick={onCancel}>{t("common.cancel")}</button></div>
+  </form>;
+}
+
+function FleetDetail({vehicle,activities,facility,saving,onPost}:{vehicle:Vehicle;activities:EmissionActivity[];facility?:Facility;saving:boolean;onPost?:(v:Vehicle,p:string)=>Promise<void>}){
+  const {t,locale}=useLocale();const tr=(en:string,de:string)=>locale==="de"?de:en;const [period,setPeriod]=useState("");const [confirmed,setConfirmed]=useState(false);const [error,setError]=useState(false);
+  const posting=fleetPostingValue(vehicle);
+  const periods=[...new Set(activities.filter(a=>a.resourceId===vehicle.id&&(a.scope==="scope1"||a.scope==="scope2")).map(a=>a.period))].sort();
+  const valid=!!posting&&!!facility&&/^\d{4}-(0[1-9]|1[0-2])$/.test(period)&&!periods.includes(period)&&confirmed;
+  return <div className="rounded-xl border border-[#39423a] bg-[#171e18] p-4"><p className="font-semibold">{tr("Inventory posting details","Inventarbuchungsdetails")}</p><p className="mt-1 text-xs text-[#aeb9ae]">{tr("Linked reporting months: ","Verknüpfte Berichtsmonate: ")}{periods.length?periods.join(", "):tr("None","Keine")}</p>
+    {posting?<p className="mt-2 text-xs text-[#aeb9ae]">{posting.value} {posting.unit} × {posting.factor} kg CO₂e/{posting.unit} = {new Intl.NumberFormat(locale,{maximumFractionDigits:3}).format(posting.tonnes)} tCO₂e</p>:<p className="mt-2 text-xs text-[#edbb7a]">{tr("Missing single-fuel quantity or valid factor, or mixed-fuel master record. Use Data Collection for separate activities.","Einzelverbrauch oder gültiger Faktor fehlt, oder gemischte Verbrauchsdaten. Separate Aktivitäten in der Datenerfassung erfassen.")}</p>}
+    {onPost?<><div className="mt-3 flex flex-wrap items-end gap-3"><div><label htmlFor={"fleet-period-"+vehicle.id} className="mb-1.5 block text-xs text-[#c4cdc3]">{tr("Reporting month","Berichtsmonat")}</label><input id={"fleet-period-"+vehicle.id} type="month" className={field} value={period} onChange={e=>{setPeriod(e.target.value);setConfirmed(false);setError(false);}}/></div><label className="flex items-start gap-2 pb-2 text-xs text-[#c4cdc3]"><input type="checkbox" className="accent-[#82d653]" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{tr("I confirm the full master quantity belongs to this month and is not already counted.","Ich bestätige, dass die volle Stammdatenmenge zu diesem Monat gehört und noch nicht enthalten ist.")}</label><button type="button" className={primary} disabled={!valid||saving} onClick={async()=>{if(!valid||saving)return;setError(false);try{await onPost(vehicle,period);setConfirmed(false);}catch{setError(true);}}}>{t("resourcesPage.addToInventory")}</button></div>{periods.includes(period)&&<p className="mt-2 text-xs text-[#edbb7a]">{tr("A linked record already exists for this month.","Für diesen Monat existiert bereits ein verknüpfter Datensatz.")}</p>}{!facility&&<p className="mt-2 text-xs text-[#edbb7a]">{tr("Vehicle has no registered facility.","Fahrzeug hat keinen registrierten Standort.")}</p>}{error&&<p role="alert" className="mt-2 text-xs text-[#edbb7a]">{tr("Could not post activity.","Aktivität konnte nicht gebucht werden.")}</p>}</>:<p className="mt-3 text-xs text-[#aeb9ae]">{tr("Posting to inventory requires sign-in.","Inventarbuchung erfordert Anmeldung.")}</p>}
+  </div>;
+}
+
+/** Simple CSV import keeps the legacy six-column format but never fabricates fuel or factor values. */
+function parseCsvLine(line:string):string[]{
+  const values:string[]=[];let value="";let quoted=false;
+  for(let i=0;i<line.length;i++){const c=line[i];if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(c===","&&!quoted){values.push(value.trim());value="";}else value+=c;}
+  if(quoted)throw Error("Invalid CSV");values.push(value.trim());return values;
+}
+function FleetImport({facilities,vehicles,saving,onSave,onCancel}:{facilities:Facility[];vehicles:Vehicle[];saving:boolean;onSave:(v:Vehicle[])=>Promise<void>;onCancel:()=>void}){
+  const {t,locale}=useLocale();const tr=(en:string,de:string)=>locale==="de"?de:en;const [facilityId,setFacility]=useState(facilities[0]?.id??"");const [file,setFile]=useState<File|null>(null);const [error,setError]=useState(false);
+  return <form className="mt-4 space-y-3 rounded-xl border border-[#39423a] bg-[#171e18] p-4" onSubmit={async e=>{e.preventDefault();if(!file||saving)return;setError(false);try{const facility=facilities.find(f=>f.id===facilityId);if(!facility)throw Error("Missing facility");const lines=(await file.text()).replace(/^\uFEFF/,"").split(/\r?\n/).filter(l=>l.trim());if(lines.length<2)throw Error("Missing rows");const header=parseCsvLine(lines[0]).map(x=>x.toLowerCase());const prefix=["manufacturer","model","registration","fueltype","year"];const extended=header.length===9&&header.slice(5).join(",")==="distancekm,fuellitres,electricitykwh,emissionfactor";const legacy=header.length===6&&header[5]==="estimatedannualkm";if(prefix.some((v,i)=>header[i]!==v)||(!extended&&!legacy))throw Error("Header");const seen=new Set(vehicles.map(v=>v.registration.trim().toLowerCase()));const rows=lines.slice(1).map(line=>{const c=parseCsvLine(line);if(c.length!==header.length||c.slice(0,6).some(v=>!v)||seen.has(c[2].toLowerCase())||!Number.isInteger(Number(c[4]))||Number(c[4])<1900||!c.slice(5).every(x=>Number.isFinite(Number(x))&&Number(x)>=0))throw Error("Invalid row");seen.add(c[2].toLowerCase());return {id:"veh-"+crypto.randomUUID(),name:c[0]+" "+c[1],manufacturer:c[0],model:c[1],registration:c[2],fuelType:c[3],year:Number(c[4]),distanceKm:Number(c[5]),fuelLitres:extended?Number(c[6]):0,electricityKwh:extended?Number(c[7]):0,emissionFactor:extended?Number(c[8]):0,facilityId:facility.id,country:facility.country,category:"Vehicle",ownership:"owned",status:"active"} as Vehicle;});await onSave(rows);}catch{setError(true);}}}>
+    <h3 className="font-semibold">{t("resourcesPage.bulkUpload")}</h3><label className="block text-xs text-[#c4cdc3]" htmlFor="fleet-csv-facility">{tr("Allocate all rows to facility","Alle Zeilen Standort zuordnen")}</label><select id="fleet-csv-facility" className={field} value={facilityId} onChange={e=>setFacility(e.target.value)} required><option value="">{tr("Select facility","Standort wählen")}</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select><label className="block text-xs text-[#c4cdc3]" htmlFor="fleet-csv-file">{tr("CSV file","CSV-Datei")}</label><input id="fleet-csv-file" className={field} type="file" accept=".csv,text/csv" onChange={e=>setFile(e.target.files?.[0]??null)} required/>
+    <p className="break-all text-xs text-[#aeb9ae]">manufacturer,model,registration,fuelType,year,distanceKm,fuelLitres,electricityKwh,emissionFactor</p><p className="text-xs text-[#aeb9ae]">{tr("Legacy six-column format (ending in estimatedAnnualKm) is still accepted; no fuel, charging or factor assumptions are added. Duplicate registrations or invalid rows reject the file.","Das bisherige Sechs-Spalten-Format (endet mit estimatedAnnualKm) bleibt unterstützt; keine Kraftstoff-, Lade- oder Faktorannahmen. Doppelte Kennzeichen oder ungültige Zeilen lehnen die Datei ab.")}</p>{error&&<p role="alert" className="text-sm text-[#edbb7a]">{tr("Import failed. Check the CSV heading, values and duplicate registrations.","Import fehlgeschlagen. CSV-Kopfzeile, Werte und doppelte Kennzeichen prüfen.")}</p>}<div className="flex gap-2"><button type="submit" className={primary} disabled={!facilities.length||!file||saving}>{tr("Import vehicles","Fahrzeuge importieren")}</button><button type="button" className={secondary} onClick={onCancel}>{t("common.cancel")}</button></div>
+  </form>;
 }

@@ -495,7 +495,7 @@ export async function insertSupplier(companyId: string, supplier: Supplier) {
   const useSb = await tablesAvailable();
   if (!useSb) {
     const store = readLocal(companyId);
-    store.suppliers = [supplier, ...store.suppliers];
+    store.suppliers = [supplier, ...store.suppliers.filter(s => s.id !== supplier.id)];
     writeLocal(companyId, store);
     return supplier;
   }

@@ -22,6 +22,7 @@ async function requireMember() {
     supabase,
     userId: user.id,
     companyId: membership.company_id as string,
+    role: membership.role as string,
   };
 }
 
@@ -57,11 +58,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireMember();
   if ("error" in auth && auth.error) return auth.error;
-  const { supabase, companyId, userId } = auth as {
+  const { supabase, companyId, userId, role } = auth as {
     supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>;
     companyId: string;
     userId: string;
+    role: string;
   };
+  if(!["admin","manager","member"].includes(role))return NextResponse.json({error:"Your role cannot upload evidence."},{status:403});
 
   const form = await request.formData();
   const file = form.get("file");
@@ -75,8 +78,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "File too large (max 8MB)." }, { status: 400 });
   }
 
+  if(file.size===0)return NextResponse.json({error:"Empty file."},{status:400});
+  if(activityId){const {data,error}=await supabase.from("emission_activities").select("id").eq("id",activityId).eq("company_id",companyId).maybeSingle();if(error||!data)return NextResponse.json({error:"Activity was not found in this workspace."},{status:404});}
   const safeName = file.name.replace(/[^\w.\-]+/g, "_");
-  const path = `${companyId}/${activityId || "general"}/${Date.now()}-${safeName}`;
+  const path = `${companyId}/${(activityId || "general").replace(/[^\\w.\\-]/g,"_")}/${crypto.randomUUID()}-${safeName}`;
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const { error: uploadError } = await supabase.storage.from("evidence").upload(path, buffer, {
@@ -110,16 +115,18 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    await supabase.storage.from("evidence").remove([path]);
+    return NextResponse.json({ error: "Evidence metadata could not be saved." }, { status: 500 });
   }
 
-  // Mark linked activity as having uploaded evidence when possible
+  // Uploaded is evidence received, never verified.
   if (activityId) {
-    await supabase
+    const {error: statusError}=await supabase
       .from("emission_activities")
       .update({ evidence_status: "uploaded" })
       .eq("id", activityId)
       .eq("company_id", companyId);
+    if(statusError)return NextResponse.json({file:data,warning:"File uploaded but activity evidence status could not be updated."});
   }
 
   return NextResponse.json({ file: data });

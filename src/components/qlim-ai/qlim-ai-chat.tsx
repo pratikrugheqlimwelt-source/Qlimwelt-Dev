@@ -6,7 +6,7 @@ import { User, Send, Loader2, X } from "lucide-react";
 import { TypewriterText } from "@/components/marketing/marketing-ui";
 import { ChatMarkdown } from "@/components/qlim-ai/chat-markdown";
 import { Button } from "@/components/ui/button";
-import { useT } from "@/components/i18n/locale-provider";
+import { useLocale, useT } from "@/components/i18n/locale-provider";
 import { cn } from "@/lib/utils";
 
 type Message = { role: "user" | "assistant"; content: string };
@@ -23,7 +23,7 @@ export function QlimAiChat({
 }: {
   messages: Message[];
   animateLast?: boolean;
-  /** When true, enables live chat against /api/qlim-ai/chat (Ollama / Groq). */
+  /** When true, enables read-only decision analysis against /api/qlim-ai/chat. */
   interactive?: boolean;
   className?: string;
   messagesClassName?: string;
@@ -35,6 +35,7 @@ export function QlimAiChat({
   draftPrompt?: string;
 }) {
   const t = useT();
+  const { locale } = useLocale();
   const [messages, setMessages] = React.useState<Message[]>(initialMessages);
   const [input, setInput] = React.useState(draftPrompt ?? "");
   const [sending, setSending] = React.useState(false);
@@ -102,7 +103,7 @@ export function QlimAiChat({
       const res = await fetch("/api/qlim-ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history }),
+        body: JSON.stringify({ messages: history, locale }),
       });
       const data = (await res.json()) as {
         message?: Message;
@@ -148,7 +149,7 @@ export function QlimAiChat({
             <p className="truncate text-sm font-semibold tracking-tight text-foreground">
               {t("qlimAiChat.brandName")}
             </p>
-            <p className="truncate text-xs text-muted-foreground">{t("qlimAiChat.subtitle")}</p>
+            <p className="truncate text-xs text-muted-foreground">{interactive ? (locale==="de"?"Datenbasierte Entscheidungsregeln":"Recorded-data decision rules") : t("qlimAiChat.subtitle")}</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">

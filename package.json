@@ -13,6 +13,7 @@
     "lint": "next lint",
     "test:calc": "npx tsx src/lib/calculations/engine.test.ts",
     "test:overview": "npx tsx src/lib/business-overview.test.ts",
+    "test:data-hub": "npx tsx src/lib/data-hub.test.ts",
     "test:bom": "npx tsx src/lib/bom/bom.test.ts",
     "test:bom:carbon": "npx tsx src/lib/bom/carbon/carbon.test.ts",
     "test:bom:quality": "npx tsx src/lib/bom/carbon/quality.test.ts",
@@ -31,7 +32,9 @@
     "test:bom:pact:5": "npx tsx src/lib/bom/carbon/pact/pact-5.test.ts",
     "test:bom:pact:6": "npx tsx src/lib/bom/carbon/pact/pact-6.test.ts",
     "test:bom:pact:7": "npx tsx src/lib/bom/carbon/pact/pact-7.test.ts",
-    "test:bom:pact:8": "npx tsx src/lib/bom/carbon/pact/pact-8.test.ts"
+    "test:bom:pact:8": "npx tsx src/lib/bom/carbon/pact/pact-8.test.ts",
+    "test:qai": "npx tsx src/lib/qai-decision.test.ts",
+    "test:actions": "npx tsx src/lib/decision-actions.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

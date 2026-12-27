@@ -544,3 +544,103 @@
   background: #f7f9f7;
   background-image: none;
 }
+
+
+/* Qlimwelt Business Intelligence — scoped charcoal design system.
+   Other modules retain their existing light content until redesigned. */
+.decision-dark,
+.dash-root.decision-shell.decision-dark {
+  color: #f0f3ef;
+  background: radial-gradient(ellipse 70% 35% at 70% 0%, #1c241b 0%, #111512 70%);
+  color-scheme: dark;
+}
+.decision-chrome {
+  --background: 140 9% 12%;
+  --foreground: 110 12% 94%;
+  --card: 140 9% 13%;
+  --card-foreground: 110 12% 94%;
+  --muted: 140 8% 17%;
+  --muted-foreground: 125 8% 69%;
+  --secondary: 140 8% 18%;
+  --secondary-foreground: 110 12% 94%;
+  --primary: 104 62% 59%;
+  --primary-foreground: 106 35% 10%;
+  --border: 140 7% 22%;
+  --input: 140 7% 22%;
+  --ring: 104 62% 59%;
+  --siemens-surface: 140 8% 15%;
+  background: #151917;
+  color: #f0f3ef;
+  border-color: #303832;
+  color-scheme: dark;
+}
+.decision-chrome [role="group"],
+.decision-chrome .bg-white {
+  background-color: #212723;
+  border-color: #343d35;
+}
+.decision-chrome .text-brand-dark { color: #a7e984; }
+.decision-wordmark {
+  display: block;
+  width: 112px;
+  height: 28px;
+  background: url("/logo-full-hd.png") no-repeat -69px -87px / 204px 204px;
+  filter: grayscale(1) invert(1);
+  mix-blend-mode: screen;
+}
+.decision-nav {
+  color: #b8c3b9;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.decision-nav:hover { background: #252d26; color: #f2f6ef; }
+.decision-nav-active,
+.decision-nav-active:hover {
+  color: #14200f;
+  background: linear-gradient(105deg, #82d653, #a4e77a);
+  box-shadow: 0 4px 18px #84d85322;
+}
+.decision-nav:focus-visible, .decision-primary:focus-visible, .decision-secondary:focus-visible {
+  outline: 2px solid #9be476;
+  outline-offset: 3px;
+}
+.decision-overview h1, .decision-overview h2, .decision-overview h3 {
+  color: #f1f4ef;
+}
+.decision-panel {
+  border-color: #343c35;
+  background: linear-gradient(145deg, #222723, #1b201c);
+  box-shadow: inset 0 1px 0 #ffffff06, 0 8px 24px #00000020;
+}
+.decision-savings-hero {
+  background: radial-gradient(ellipse at 100% 100%, #43672a75, transparent 75%),
+    linear-gradient(140deg, #263c25, #1b261d);
+  border-color: #48623d;
+}
+.decision-insight {
+  background: linear-gradient(105deg, #263c25, #1b251c);
+  border-color: #3a5034;
+}
+.decision-primary {
+  background: linear-gradient(105deg, #82d653, #a6e87e);
+  color: #152011;
+  box-shadow: 0 4px 14px #82d6531a;
+  transition: background-color 160ms ease, filter 160ms ease;
+}
+.decision-primary:hover { filter: brightness(1.08); }
+.decision-secondary {
+  border: 1px solid #3d473e;
+  background: #222822;
+  color: #e4ede2;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+a.decision-secondary:hover, button.decision-secondary:hover {
+  background: #323c32;
+  border-color: #63855a;
+}
+/* Preserve legibility of legacy portal dialogs and non-overview light content. */
+.decision-shell:not(.decision-dark) { color-scheme: light; }
+
+/* Shared decision workspace form controls. */
+.decision-dark .decision-field { background: #151a17; color: #eff4ed; border-color: #3b443c; }
+.decision-dark .decision-field::placeholder { color: #97a39a; }
+.decision-dark .decision-field:focus-visible { outline: 2px solid #82d953; outline-offset: 2px; }

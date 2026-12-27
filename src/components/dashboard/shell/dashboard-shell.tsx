@@ -8,6 +8,7 @@ import {
   Factory,
   BadgeCheck,
   ListChecks,
+  ClipboardList,
   DatabaseZap,
   Plug,
   Layers2,
@@ -30,7 +31,7 @@ import {
   ShieldAlert,
   Package,
 } from "lucide-react";
-import { Logo } from "@/components/marketing/logo";
+import { DashboardBrand } from "@/components/dashboard/shell/dashboard-brand";
 import { cn } from "@/lib/utils";
 import { CalculationDrawer } from "@/components/dashboard/shared/calculation-drawer";
 import { Button } from "@/components/ui/button";
@@ -49,10 +50,12 @@ const NAV_GROUP_DEFS = [
     items: [
       { href: "/dashboard/overview", labelKey: "dashNav.overview", icon: Gauge },
       { href: "/dashboard/reduction-planner", labelKey: "decision.opportunitiesNav", icon: TrendingDown },
+      { href: "/dashboard/action-plans", labelKey: "decision.actionPlans", icon: ClipboardList },
       { href: "/dashboard/suppliers", labelKey: "resourcesPage.suppliers", icon: UsersRound },
       { href: "/dashboard/resources", labelKey: "decision.resourcesNav", icon: Layers2 },
       { href: "/dashboard/risk-monitor", labelKey: "decision.riskMonitor", icon: ShieldAlert },
       { href: "/dashboard/carbon-reporting", labelKey: "decision.carbonNav", icon: Factory },
+      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
     ],
   },
   {
@@ -72,7 +75,6 @@ const NAV_GROUP_DEFS = [
       { href: "/dashboard/assessments", labelKey: "dashNav.assessments", icon: ListChecks },
       { href: "/dashboard/products", labelKey: "dashNav.products", icon: Package },
       { href: "/dashboard/connected-systems", labelKey: "dashNav.connectedSystems", icon: Plug },
-      { href: "/dashboard/climate-intelligence", labelKey: "dashNav.climateIntelligence", icon: BrainCircuit },
       { href: "/dashboard/targets", labelKey: "dashNav.targets", icon: Milestone },
       { href: "/dashboard/reports", labelKey: "dashNav.reports", icon: FileChartColumn },
       { href: "/dashboard/compliance", labelKey: "dashNav.compliance", icon: Scale },
@@ -86,9 +88,7 @@ function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) 
     <span
       className={cn(
         "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors duration-150",
-        active
-          ? "text-[#10251e]"
-          : "text-[#b7cfc1] group-hover:text-white"
+        active ? "text-[#14200f]" : "text-[#b6c1b7] group-hover:text-white"
       )}
       aria-hidden
     >
@@ -152,11 +152,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         label: t(g.labelKey),
         items: g.items.map((item) => ({
           href: item.href,
-          label: t(item.labelKey),
+          label: item.labelKey==="decision.actionPlans"?(locale==="de"?"Maßnahmen":"Actions"):item.labelKey==="dashNav.climateIntelligence"?"QAI":item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
           icon: item.icon,
         })),
       })),
-    [t]
+    [t,locale]
   );
 
   const allNav = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
@@ -205,7 +205,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="dash-root decision-shell min-h-screen">
+    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/action-plans") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || isActive("/dashboard/climate-intelligence") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
       {mobileOpen && (
         <button
           type="button"
@@ -217,20 +217,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex flex-col border-r border-[#243c31] bg-[#10251e] text-white transition-all duration-300",
+          "fixed inset-y-0 left-0 z-50 flex flex-col decision-chrome border-r border-border transition-all duration-300",
           collapsed ? "w-[4.5rem]" : "w-60",
           mobileOpen ? "translate-x-0 shadow-lg" : "-translate-x-full lg:translate-x-0 lg:shadow-none"
         )}
       >
-        <div className={cn("flex h-16 items-center border-b border-white/10 px-4", collapsed && "justify-center px-2")}>
-          {!collapsed ? <span className="rounded-lg bg-white px-2 py-1"><Logo size="sm" /></span> : <Logo size="sm" variant="icon" />}
+        <div className={cn("flex h-16 items-center border-b border-border px-4", collapsed && "justify-center px-2")}>
+          <DashboardBrand href="/dashboard/overview" iconOnly={collapsed} />
           <button type="button" onClick={() => setMobileOpen(false)} className="ml-auto lg:hidden" aria-label={t("shell.closeNav")}>
             <X className="h-5 w-5" />
           </button>
           <button
             type="button"
             onClick={() => setCollapsed(!collapsed)}
-            className={cn("hidden rounded-xl p-1.5 text-[#b7cfc1] hover:bg-white/10 lg:flex", !collapsed && "ml-auto")}
+            className={cn("hidden rounded-xl p-1.5 text-muted-foreground hover:bg-secondary lg:flex", !collapsed && "ml-auto")}
             aria-label={collapsed ? t("shell.expandSidebar") : t("shell.collapseSidebar")}
           >
             {collapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
@@ -238,22 +238,22 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {!collapsed && (
-          <div className="border-b border-white/10 px-4 py-4">
+          <div className="border-b border-border px-4 py-4">
             <Link
               href={withSeed("/dashboard/settings")}
               onClick={() => setMobileOpen(false)}
-              className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-left text-sm transition-colors hover:bg-white/10"
+              className="flex w-full items-center gap-2 rounded-xl border border-border bg-[hsl(var(--siemens-surface))] px-3 py-3 text-left text-sm transition-colors hover:border-primary/30 hover:bg-secondary/70"
             >
-              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#82D153] text-[10px] font-bold text-[#10251e]">
+              <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#82D153] text-[10px] font-bold text-[#172111]">
                 {company.name.slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold">{company.name}</p>
-                <p className="truncate text-[10px] text-[#b7cfc1]">
+                <p className="truncate text-[10px] text-muted-foreground">
                   {periodLabel(filters.period)}
                 </p>
               </div>
-              <Settings className="h-3.5 w-3.5 shrink-0 text-[#b7cfc1]" />
+              <Settings className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </Link>
           </div>
         )}
@@ -267,10 +267,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 {!collapsed && group.id !== "primary" && (
                   advanced ? (
                     <button type="button" onClick={() => setShowMore((value) => !value)} aria-expanded={expanded}
-                      className="mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold text-[#b7cfc1] hover:bg-white/10">
+                      className="mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold text-[#a3ada5] hover:bg-[#232a24]">
                       {group.label}<ChevronDown className={cn("h-4 w-4 transition-transform", expanded && "rotate-180")} />
                     </button>
-                  ) : <p className="mb-1.5 px-3 text-xs font-semibold text-[#b7cfc1]">{group.label}</p>
+                  ) : <p className="mb-1.5 px-3 text-xs font-semibold text-[#a3ada5]">{group.label}</p>
                 )}
                 {expanded && <div className="space-y-1">
                   {group.items.map(({ href, label, icon: Icon }) => {
@@ -283,7 +283,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                         aria-current={active ? "page" : undefined}
                         className={cn(
                           "group flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors",
-                          active ? "bg-[#82D153] text-[#10251e]" : "text-[#e0ebe4] hover:bg-white/10 hover:text-white",
+                          active ? "decision-nav decision-nav-active" : "decision-nav",
                           collapsed && "justify-center"
                         )}
                         title={collapsed ? label : undefined}
@@ -300,19 +300,19 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-3">
+        <div className="border-t border-border p-3">
           {!collapsed ? (
-            <Link href="/" className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#b7cfc1] transition-colors hover:bg-white/10 hover:text-white">
+            <Link href="/" className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground">
               ← {t("marketing.backToWebsite")}
             </Link>
           ) : (
-            <Link href="/" className="flex justify-center rounded-xl p-2 text-[#b7cfc1] hover:bg-white/10" title={t("marketing.backToWebsite")}>←</Link>
+            <Link href="/" className="flex justify-center rounded-xl p-2 text-muted-foreground hover:bg-secondary" title={t("marketing.backToWebsite")}>←</Link>
           )}
         </div>
       </aside>
 
       <div className={cn("flex min-h-screen flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[4.5rem]" : "lg:pl-60")}>
-        <header className="sticky top-0 z-30 border-b border-[#e1e7e3] bg-white/95 backdrop-blur-[8px]">
+        <header className="decision-chrome sticky top-0 z-30 border-b border-border backdrop-blur-[8px]">
           <div className="flex h-16 items-center gap-2 px-4 lg:gap-3 lg:px-6">
             <button type="button" className="rounded-xl p-2 hover:bg-secondary lg:hidden" onClick={() => setMobileOpen(true)} aria-label={t("shell.openNav")}>
               <Menu className="h-5 w-5" />
@@ -438,7 +438,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                 >
                   <Bell className="h-4 w-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[9px] font-bold text-white">
+                    <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-[9px] font-bold text-[#172111]">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </span>
                   )}
@@ -501,7 +501,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <CalculationDrawer />
-      <QlimAiFloatingChat />
+      {!isActive("/dashboard/climate-intelligence") && <QlimAiFloatingChat /> }
     </div>
   );
 }
