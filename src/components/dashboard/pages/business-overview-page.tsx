@@ -12,7 +12,7 @@ import { DEFAULT_FILTERS } from "@/types/carbon";
 import type { DashboardFilters, EmissionActivity, ReductionInitiative, Supplier } from "@/types/carbon";
 import type { LucideIcon } from "lucide-react";
 
-const panel = "decision-panel min-w-0 rounded-2xl border p-5";
+const panel = "decision-panel min-w-0 rounded-2xl border p-5 sm:p-6";
 const linkStyle = "inline-flex items-center gap-1.5 text-sm font-semibold text-[#9be476] hover:text-[#c1f4a5] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
 const categoryColors = ["#82D953", "#b5ef86", "#4d965d", "#809c84", "#d5e5d2", "#839095"];
 
@@ -110,7 +110,7 @@ export function BusinessOverviewContent({
   if (loading) return <div className={panel} role="status">{t("common.loading")}</div>;
 
   return (
-    <div className="decision-overview space-y-5 text-[#f1f4ef]">
+    <div className="decision-overview space-y-6 text-[#f1f4ef]">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[clamp(1.85rem,3vw,2.5rem)] font-semibold tracking-[-0.045em] text-white">{t("decision.title")}</h1>
@@ -141,7 +141,7 @@ export function BusinessOverviewContent({
         <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(totalTCO2e) + " tCO₂e" : "—"} detail={locale==="de"?"Erfasste Emissionen · alternative Scope-2-Methoden können enthalten sein":"Recorded emissions · may include alternative Scope 2 methods"} icon={Leaf} />
       </div>
 
-      <div className="decision-insight flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center">
+      <div className="decision-insight flex flex-col justify-between gap-3 rounded-2xl border p-5 sm:flex-row sm:items-center sm:p-6">
         <div className="flex items-start gap-3">
           <Sparkles className="mt-1 h-5 w-5 shrink-0 text-[#9be476]" aria-hidden />
           <div>
@@ -174,7 +174,7 @@ export function BusinessOverviewContent({
                   <XAxis dataKey="month" tickFormatter={formatPeriod} tick={{ fontSize: 11, fill: "#a3ada5" }} tickLine={false} axisLine={false} />
                   <YAxis width={54} tickFormatter={(value: number) => number.format(value)} tick={{ fontSize: 11, fill: "#a3ada5" }} tickLine={false} axisLine={false} />
                   <Tooltip labelFormatter={(label) => formatPeriod(String(label))} formatter={(value) => [number.format(Number(value)) + " tCO₂e", t("decision.footprint")]} contentStyle={{background:"#222a23",border:"1px solid #425143",borderRadius:12,color:"#f1f4ef"}} labelStyle={{color:"#c2c9c3"}} itemStyle={{color:"#a7e984"}} />
-                  <Area type="linear" dataKey="emissions" stroke="#a0e976" strokeWidth={2.5} fill={"url(#" + gradientId + ")"} dot={{ r: 3, fill:"#a0e976", stroke:"#1b211b" }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                  <Area type="linear" dataKey="emissions" stroke="#a0e976" strokeWidth={3} fill={"url(#" + gradientId + ")"} dot={{ r: 3, fill:"#a0e976", stroke:"#1b211b" }} activeDot={{ r: 5 }} isAnimationActive={false} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -198,7 +198,7 @@ export function BusinessOverviewContent({
                     <span className="flex min-w-0 items-center gap-2 text-[#c4cdc3]"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColors[index] }} aria-hidden /><span className="break-words">{["procurement", "energy", "logistics", "other"].includes(category.toLowerCase()) ? t("decision.categories." + category.toLowerCase()) : category}</span></span>
                     <span className="shrink-0 font-semibold text-white tabular-nums">{money(value)}</span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[#343b35]" aria-hidden><div className="h-full rounded-full" style={{ width: (value / result.estimatedAnnualSavings * 100) + "%", backgroundColor: categoryColors[index] }} /></div>
+                  <div className="h-2 rounded-full bg-[#343b35]" aria-hidden><div className="h-full rounded-full" style={{ width: (value / result.estimatedAnnualSavings * 100) + "%", backgroundColor: categoryColors[index] }} /></div>
                 </div>
               ))}
             </div>
@@ -216,7 +216,7 @@ export function BusinessOverviewContent({
             <table className="w-full min-w-[450px] text-left text-sm">
               <thead className="border-b border-[#39423a] text-xs text-[#a3ada5]"><tr><th scope="col" className="pb-3 font-medium">{t("decision.action")}</th><th scope="col" className="pb-3 pr-3 font-medium">{t("decision.netPerYear")}</th><th scope="col" className="pb-3 font-medium">{t("decision.status")}</th></tr></thead>
               <tbody>{result.opportunities.slice(0, 5).map((item) => (
-                <tr key={item.id} className="border-b border-[#303832] last:border-0">
+                <tr key={item.id} className="border-b border-[#303832] last:border-0 hover:bg-[#252d26]">
                   <th scope="row" className="py-3.5 pr-3 font-medium text-[#e7ede6]">{item.name}</th>
                   <td className="whitespace-nowrap py-3.5 pr-3 font-semibold text-[#b5ef86] tabular-nums">{money(item.netAnnualSaving)}</td>
                   <td className="py-3.5"><span className="inline-flex whitespace-nowrap rounded-md border border-[#496540] bg-[#293e25] px-2 py-1 text-xs font-medium text-[#b5ef86]">{statusText(item.status === "in_progress" ? "in_progress" : "planned")}</span></td>

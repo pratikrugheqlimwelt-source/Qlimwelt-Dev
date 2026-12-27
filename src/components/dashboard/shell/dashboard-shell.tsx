@@ -238,11 +238,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {!collapsed && (
-          <div className="border-b border-border px-4 py-3">
+          <div className="border-b border-border px-4 py-4">
             <Link
               href={withSeed("/dashboard/settings")}
               onClick={() => setMobileOpen(false)}
-              className="flex w-full items-center gap-2 rounded-xl border border-border bg-[hsl(var(--siemens-surface))] px-3 py-2 text-left text-sm transition-colors hover:border-primary/30"
+              className="flex w-full items-center gap-2 rounded-xl border border-border bg-[hsl(var(--siemens-surface))] px-3 py-3 text-left text-sm transition-colors hover:border-primary/30 hover:bg-secondary/70"
             >
               <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#82D153] text-[10px] font-bold text-[#172111]">
                 {company.name.slice(0, 2).toUpperCase()}
@@ -487,7 +487,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-4 lg:px-6 lg:py-5">
+        <main className="flex-1 px-4 py-5 lg:px-8 lg:py-7">
           {!loading && isSampleData && (
             <p role="status" className="mx-auto mb-4 max-w-[1600px] rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{t("decision.sampleNotice")}</p>
           )}
