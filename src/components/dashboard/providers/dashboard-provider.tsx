@@ -48,7 +48,6 @@ import {
   insertActivity,
   deleteActivity,
   seedSampleData,
-  buildScopedDemoInventory,
   upsertInitiative,
   insertVehicle,
   insertVehicles,
@@ -287,11 +286,14 @@ const DEFAULT_GWP: Record<string, number> = {
 };
 
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
-  const { company: authCompany, refreshCompany } = useAuth();
+  const { company: authCompany, membership, refreshCompany } = useAuth();
   const companyId = authCompany?.id ?? demoCompany.id;
   const autoSeedAttempted = useRef(false);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadedCompanyId, setLoadedCompanyId] = useState<string | null>(null);
+  const readGeneration = useRef(0);
   const [saving, setSaving] = useState(false);
   const [dataMode, setDataMode] = useState<"supabase" | "local" | "demo">("demo");
   const [settings, setSettings] = useState<CompanySettingsRow | null>(null);
@@ -330,17 +332,25 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
+    const readId = ++readGeneration.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const bundle = await loadDashboardBundle(companyId);
+      if (readId !== readGeneration.current) return;
       setDataMode(bundle.mode);
+      setLoadedCompanyId(companyId);
       setSettings(bundle.settings);
       setFacilities(bundle.facilities);
       setVehicles(bundle.vehicles);
       setSuppliers(bundle.suppliers);
       setActivities(bundle.activities);
       setInitiatives(bundle.initiatives);
-      if (bundle.climateTarget) setClimateTarget(bundle.climateTarget);
+      setClimateTarget(bundle.climateTarget ?? {
+        id: "tgt-" + companyId.slice(0, 8), name: "Science-Based Target 2030",
+        baselineYear: 2023, targetYear: 2030, baselineEmissionsTCO2e: 0,
+        targetReductionPct: 42, type: "absolute",
+      });
       setNotifications(bundle.notifications);
       setAssessments(bundle.assessments ?? []);
       const factors = bundle.settings?.customFactors?.length
@@ -348,20 +358,17 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         : demoFactors;
       setEmissionFactors(factors);
     } catch (err) {
-      console.error(err);
-      toast({
-        title: "Could not load dashboard data",
-        description: err instanceof Error ? err.message : "Using local workspace storage.",
-        variant: "destructive",
-      });
-      setDataMode("local");
+      if (readId !== readGeneration.current) return;
+      setLoadError(err instanceof Error ? err.message : "Workspace database is unavailable.");
+      setLoadedCompanyId(null);
     } finally {
-      setLoading(false);
+      if (readId === readGeneration.current) setLoading(false);
     }
   }, [companyId]);
 
   useEffect(() => {
     void refresh();
+    return () => { readGeneration.current += 1; };
   }, [refresh]);
 
   const setFilters = useCallback((patch: Partial<DashboardFilters>) => {
@@ -417,6 +424,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const closeCalculation = useCallback(() => setCalculationDetail(null), []);
 
   const withSaving = useCallback(async (fn: () => Promise<void>, success?: string) => {
+    if (authCompany && membership?.role === "viewer") {
+      toast({ title: "Read-only workspace role", description: "Ask an administrator to update this record.", variant: "destructive" });
+      throw new Error("Your workspace role is read-only.");
+    }
     setSaving(true);
     try {
       await fn();
@@ -431,7 +442,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setSaving(false);
     }
-  }, []);
+  }, [authCompany, membership?.role]);
 
   const addActivity = useCallback(
     async (activity: EmissionActivity) => {
@@ -637,26 +648,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
 
   const loadSampleData = useCallback(async () => {
     await withSaving(async () => {
-      // Hydrate UI immediately from the in-memory inventory.
-      const inventory = buildScopedDemoInventory(companyId);
-      setFacilities(inventory.facilities);
-      setVehicles(inventory.vehicles);
-      setSuppliers(inventory.suppliers);
-      setActivities(inventory.activities);
-      setInitiatives(inventory.initiatives);
-      setClimateTarget(inventory.climateTarget);
-      setSettings((prev) => ({
-        companyId,
-        carbonPricePerTonne: prev?.carbonPricePerTonne ?? demoCompany.carbonPricePerTonne,
-        discountRate: prev?.discountRate ?? demoCompany.discountRate,
-        unitsProduced: demoCompany.unitsProduced,
-        baselineYear: prev?.baselineYear ?? demoCompany.baselineYear,
-        reportingYear: prev?.reportingYear ?? demoCompany.reportingYear,
-        customFactors: prev?.customFactors ?? [],
-        gwpValues: prev?.gwpValues ?? DEFAULT_GWP,
-        seededAt: new Date().toISOString(),
-      }));
-
+      if (authCompany && membership?.role !== "admin") throw new Error("Only workspace admins can load sample data.");
+      // Do not present new figures until database writes and reload have completed.
       await seedSampleData(companyId);
       try {
         await refreshCompany();
@@ -665,14 +658,14 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       }
       await refresh();
     }, "Inventory loaded");
-  }, [companyId, refresh, refreshCompany, withSaving]);
+  }, [authCompany, membership?.role, companyId, refresh, refreshCompany, withSaving]);
 
   // Sample data is opt-in; keep the explicit development-only preview shortcut.
   useEffect(() => {
     if (loading || saving || autoSeedAttempted.current) return;
     if (activities.length > 0) return;
 
-    const forceSeed = process.env.NODE_ENV === "development" &&
+    const forceSeed = !authCompany && process.env.NODE_ENV === "development" &&
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("seed") === "1";
     if (!forceSeed || suppliers.length || initiatives.length || facilities.length || vehicles.length || assessments.length) return;
@@ -690,6 +683,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         autoSeedAttempted.current = false;
       });
   }, [
+    authCompany,
     loading,
     saving,
     activities.length,
@@ -945,6 +939,16 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     ]
   );
 
+  if (loadError || loadedCompanyId !== companyId) {
+    return <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      {loadError ? <section role="alert" className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-sm">
+        <h1 className="text-xl font-semibold">Live workspace data is unavailable</h1>
+        <p className="mt-3 text-sm text-muted-foreground">{loadError}</p>
+        <p className="mt-2 text-sm text-muted-foreground">No estimated or browser-cached values are being displayed.</p>
+        <button type="button" onClick={() => void refresh()} className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Retry connection</button>
+      </section> : <p role="status" className="text-sm text-muted-foreground">Loading verified workspace data…</p>}
+    </main>;
+  }
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>;
 }
 

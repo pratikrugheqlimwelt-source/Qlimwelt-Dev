@@ -1,4 +1,5 @@
 import { createClient, isSupabaseConfigured } from "@/lib/supabase";
+import { readWorkspacePages } from "@/lib/workspace-reads";
 import {
   allActivities,
   facilities as demoFacilities,
@@ -151,19 +152,22 @@ function writeLocal(companyId: string, store: LocalStore) {
   localStorage.setItem(lsKey(companyId), JSON.stringify(store));
 }
 
-async function tablesAvailable(): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-  try {
-    const supabase = createClient();
-    const { error } = await supabase.from("company_settings").select("company_id").limit(1);
-    return !error;
-  } catch {
-    return false;
+/** Browser storage is deliberately limited to the explicit, development-only demo. */
+async function tablesAvailable(companyId: string): Promise<boolean> {
+  if (process.env.NODE_ENV === "development" && typeof window !== "undefined" &&
+      companyId === demoCompany.id) {
+    const seedQuery = new URLSearchParams(window.location.search).get("seed") === "1";
+    let seedSession = false;
+    try { seedSession = sessionStorage.getItem("qlimwelt_dev_seed") === "1"; } catch { /* unavailable */ }
+    const seedCookie = document.cookie.split(";").some(c => c.trim() === "qlimwelt_dev_seed=1");
+    if (seedQuery || seedSession || seedCookie) return false;
   }
+  if (!isSupabaseConfigured()) throw new Error("Workspace database is not configured.");
+  return true;
 }
 
 export async function loadDashboardBundle(companyId: string): Promise<DashboardBundle & { mode: "supabase" | "local" }> {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const local = readLocal(companyId);
     return {
@@ -181,76 +185,50 @@ export async function loadDashboardBundle(companyId: string): Promise<DashboardB
   }
 
   const supabase = createClient();
-
-  const [settingsRes, facRes, vehRes, supRes, actRes, initRes, tgtRes, notifRes, assessRes] = await Promise.all([
+  // Page every inventory list; the default PostgREST row limit must not silently truncate totals.
+  const list = (table: string) => readWorkspacePages(table, (from, to) =>
+    supabase.from(table).select("*").eq("company_id", companyId).order("id").range(from, to));
+  const [settingsRes, facilities, vehicles, suppliers, activities, initiatives, tgtRes, notifRes, assessments] = await Promise.all([
     supabase.from("company_settings").select("*").eq("company_id", companyId).maybeSingle(),
-    supabase.from("facilities").select("*").eq("company_id", companyId),
-    supabase.from("vehicles").select("*").eq("company_id", companyId),
-    supabase.from("suppliers").select("*").eq("company_id", companyId),
-    supabase.from("emission_activities").select("*").eq("company_id", companyId),
-    supabase.from("reduction_initiatives").select("*").eq("company_id", companyId),
-    supabase.from("climate_targets").select("*").eq("company_id", companyId).limit(1).maybeSingle(),
+    list("facilities"),
+    list("vehicles"),
+    list("suppliers"),
+    list("emission_activities"),
+    list("reduction_initiatives"),
+    supabase.from("climate_targets").select("*").eq("company_id", companyId).order("id").limit(1).maybeSingle(),
     supabase.from("notifications").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(50),
-    supabase.from("assessments").select("*").eq("company_id", companyId).order("updated_at", { ascending: false }),
+    list("assessments"),
   ]);
-
-  // Never auto-seed demo inventory. Create empty settings so the workspace is writable.
-  if (!settingsRes.data && !(facRes.data?.length) && !(actRes.data?.length)) {
-    await ensureEmptyCompanySettings(companyId);
-    return loadDashboardBundle(companyId);
+  // No implicit settings writes, recursion, or browser-cache substitution on read.
+  for (const [name, result] of [["company settings", settingsRes], ["climate targets", tgtRes], ["notifications", notifRes]] as const) {
+    if (result.error) throw new Error("Could not read " + name + ". Check workspace permissions and migrations.");
   }
-
-  // If cloud inventory is empty but a local sample exists (seed wrote locally), use it.
-  const cloudActivities = (actRes.data ?? []).map(mapActivity);
-  if (cloudActivities.length === 0) {
-    const local = readLocal(companyId);
-    if (local.activities.length > 0) {
-      return {
-        mode: "local",
-        settings: local.settings,
-        facilities: local.facilities,
-        vehicles: local.vehicles,
-        suppliers: local.suppliers,
-        activities: local.activities,
-        initiatives: local.initiatives,
-        climateTarget: local.climateTarget,
-        notifications: local.notifications,
-        assessments: local.assessments ?? [],
-      };
-    }
-  }
-
-  const assessments = assessRes.error
-    ? readLocal(companyId).assessments ?? []
-    : (assessRes.data ?? []).map(mapAssessment);
 
   return {
     mode: "supabase",
     settings: settingsRes.data ? mapSettings(settingsRes.data) : null,
-    facilities: (facRes.data ?? []).map(mapFacility),
-    vehicles: (vehRes.data ?? []).map(mapVehicle),
-    suppliers: (supRes.data ?? []).map(mapSupplier),
-    activities: cloudActivities,
-    initiatives: (initRes.data ?? []).map(mapInitiative),
-    climateTarget: tgtRes.data
-      ? mapTarget(tgtRes.data)
-      : {
-          id: `tgt-${companyId.slice(0, 8)}`,
-          name: "Science-Based Target 2030",
-          baselineYear: 2023,
-          targetYear: 2030,
-          baselineEmissionsTCO2e: 0,
-          targetReductionPct: 42,
-          type: "absolute" as const,
-        },
+    facilities: facilities.map(mapFacility),
+    vehicles: vehicles.map(mapVehicle),
+    suppliers: suppliers.map(mapSupplier),
+    activities: activities.map(mapActivity),
+    initiatives: initiatives.map(mapInitiative),
+    climateTarget: tgtRes.data ? mapTarget(tgtRes.data) : {
+      id: `tgt-${companyId.slice(0, 8)}`,
+      name: "Science-Based Target 2030",
+      baselineYear: 2023,
+      targetYear: 2030,
+      baselineEmissionsTCO2e: 0,
+      targetReductionPct: 42,
+      type: "absolute" as const,
+    },
     notifications: (notifRes.data ?? []).map(mapNotification),
-    assessments,
+    assessments: assessments.map(mapAssessment),
   };
 }
 
 export async function ensureEmptyCompanySettings(companyId: string) {
   const supabase = createClient();
-  await supabase.from("company_settings").upsert({
+  const { error } = await supabase.from("company_settings").upsert({
     company_id: companyId,
     carbon_price_per_tonne: demoCompany.carbonPricePerTonne,
     discount_rate: demoCompany.discountRate,
@@ -260,6 +238,7 @@ export async function ensureEmptyCompanySettings(companyId: string) {
     custom_factors: [],
     seeded_at: null,
   });
+  if (error) throw new Error("Could not initialize workspace settings.");
 }
 
 /** Opt-in sample dataset for product exploration. */
@@ -303,38 +282,38 @@ export function buildScopedDemoInventory(companyId: string) {
 export async function seedCompanyDemo(companyId: string) {
   const inventory = buildScopedDemoInventory(companyId);
 
-  // Always write local workspace first so the dashboard has data even if RLS/network fails.
-  const base = emptyLocalStore(companyId);
-  writeLocal(companyId, {
-    ...base,
-    settings: {
-      ...base.settings,
-      unitsProduced: demoCompany.unitsProduced,
-      seededAt: new Date().toISOString(),
-    },
-    facilities: inventory.facilities,
-    vehicles: inventory.vehicles,
-    suppliers: inventory.suppliers,
-    activities: inventory.activities,
-    initiatives: inventory.initiatives,
-    climateTarget: inventory.climateTarget,
-    customFactors: [...demoFactors],
-    notifications: [
-      {
-        id: crypto.randomUUID(),
-        companyId,
-        userId: null,
-        title: "Inventory loaded",
-        message: "FY 2024 inventory is ready — facilities, fleet, suppliers, and monthly activity data.",
-        href: "/dashboard/emissions",
-        read: false,
-        createdAt: new Date().toISOString(),
+  const useSb = await tablesAvailable(companyId);
+  if (!useSb) {
+    const base = emptyLocalStore(companyId);
+    writeLocal(companyId, {
+      ...base,
+      settings: {
+        ...base.settings,
+        unitsProduced: demoCompany.unitsProduced,
+        seededAt: new Date().toISOString(),
       },
-    ],
-  });
-
-  const useSb = await tablesAvailable();
-  if (!useSb) return;
+      facilities: inventory.facilities,
+      vehicles: inventory.vehicles,
+      suppliers: inventory.suppliers,
+      activities: inventory.activities,
+      initiatives: inventory.initiatives,
+      climateTarget: inventory.climateTarget,
+      customFactors: [...demoFactors],
+      notifications: [
+        {
+          id: crypto.randomUUID(),
+          companyId,
+          userId: null,
+          title: "Inventory loaded",
+          message: "FY 2024 inventory is ready — facilities, fleet, suppliers, and monthly activity data.",
+          href: "/dashboard/emissions",
+          read: false,
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+    return;
+  }
 
   const supabase = createClient();
 
@@ -352,9 +331,7 @@ export async function seedCompanyDemo(companyId: string) {
       company_size: "501-1000",
     })
     .eq("id", companyId);
-  if (companyErr) {
-    console.warn("[seed] company profile update:", companyErr.message);
-  }
+  if (companyErr) throw new Error("Sample company profile could not be saved.");
 
   const { error: settingsErr } = await supabase.from("company_settings").upsert({
     company_id: companyId,
@@ -366,53 +343,51 @@ export async function seedCompanyDemo(companyId: string) {
     custom_factors: demoFactors,
     seeded_at: new Date().toISOString(),
   });
-  if (settingsErr) {
-    console.warn("[seed] settings:", settingsErr.message);
-    return; // local inventory already written
-  }
+  if (settingsErr) throw new Error("Sample inventory settings could not be saved.");
 
-  const upsertOrWarn = async (table: string, rows: Record<string, unknown>[]) => {
+  const upsertOrThrow = async (table: string, rows: Record<string, unknown>[]) => {
     if (!rows.length) return;
     const { error } = await supabase.from(table).upsert(rows);
-    if (error) console.warn(`[seed] ${table}:`, error.message);
+    if (error) throw new Error("Sample inventory could not be saved to " + table + ".");
   };
 
-  await upsertOrWarn(
+  await upsertOrThrow(
     "facilities",
     inventory.facilities.map((f) => facilityToRow(f, companyId))
   );
-  await upsertOrWarn(
+  await upsertOrThrow(
     "vehicles",
     inventory.vehicles.map((v) => vehicleToRow(v, companyId))
   );
-  await upsertOrWarn(
+  await upsertOrThrow(
     "suppliers",
     inventory.suppliers.map((s) => supplierToRow(s, companyId))
   );
-  await upsertOrWarn(
+  await upsertOrThrow(
     "reduction_initiatives",
     inventory.initiatives.map((i) => initiativeToRow(i, companyId))
   );
-  await upsertOrWarn("climate_targets", [targetToRow(inventory.climateTarget, companyId)]);
+  await upsertOrThrow("climate_targets", [targetToRow(inventory.climateTarget, companyId)]);
 
   const rows = inventory.activities.map((a) => activityToRow(a, companyId));
   for (let i = 0; i < rows.length; i += 100) {
     const chunk = rows.slice(i, i + 100);
     const { error } = await supabase.from("emission_activities").upsert(chunk);
-    if (error) console.warn("[seed] emission_activities:", error.message);
+    if (error) throw new Error("Sample emissions could not be saved.");
   }
 
-  await supabase.from("notifications").insert({
+  const { error: notificationError } = await supabase.from("notifications").insert({
     company_id: companyId,
     title: "Inventory loaded",
     message: "FY 2024 inventory is ready — facilities, fleet, suppliers, and monthly activity data.",
     href: "/dashboard/overview",
     read: false,
   });
+  if (notificationError) throw new Error("Sample inventory notification could not be saved. Check the workspace before retrying.");
 }
 
 export async function insertActivity(companyId: string, activity: EmissionActivity) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.activities = [activity, ...store.activities.filter((a) => a.id !== activity.id)];
@@ -426,7 +401,7 @@ export async function insertActivity(companyId: string, activity: EmissionActivi
 }
 
 export async function deleteActivity(companyId: string, activityId: string) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.activities = store.activities.filter((a) => a.id !== activityId);
@@ -434,16 +409,16 @@ export async function deleteActivity(companyId: string, activityId: string) {
     return;
   }
   const supabase = createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("emission_activities")
     .delete()
     .eq("id", activityId)
-    .eq("company_id", companyId);
-  if (error) throw new Error(error.message);
+    .eq("company_id", companyId).select("id").maybeSingle();
+  if (error || !data) throw new Error("Activity deletion was not confirmed.");
 }
 
 export async function upsertInitiative(companyId: string, initiative: ReductionInitiative) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     const idx = store.initiatives.findIndex((i) => i.id === initiative.id);
@@ -459,7 +434,7 @@ export async function upsertInitiative(companyId: string, initiative: ReductionI
 }
 
 export async function insertVehicle(companyId: string, vehicle: Vehicle) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.vehicles = [vehicle, ...store.vehicles];
@@ -478,7 +453,7 @@ export async function insertVehicles(companyId: string, list: Vehicle[]) {
 }
 
 export async function insertFacility(companyId: string, facility: Facility) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.facilities = [facility, ...store.facilities];
@@ -492,7 +467,7 @@ export async function insertFacility(companyId: string, facility: Facility) {
 }
 
 export async function insertSupplier(companyId: string, supplier: Supplier) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.suppliers = [supplier, ...store.suppliers.filter(s => s.id !== supplier.id)];
@@ -506,7 +481,7 @@ export async function insertSupplier(companyId: string, supplier: Supplier) {
 }
 
 export async function upsertClimateTarget(companyId: string, target: ClimateTarget) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.climateTarget = target;
@@ -520,7 +495,7 @@ export async function upsertClimateTarget(companyId: string, target: ClimateTarg
 }
 
 export async function listTeamInvites(companyId: string): Promise<TeamInviteRow[]> {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     return store.invites ?? [];
@@ -544,7 +519,7 @@ export async function listTeamInvites(companyId: string): Promise<TeamInviteRow[
 }
 
 export async function revokeTeamInvite(companyId: string, inviteId: string) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.invites = store.invites.map((i) =>
@@ -567,7 +542,7 @@ export async function updateInitiativeStatus(
   id: string,
   status: ReductionInitiative["status"]
 ) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.initiatives = store.initiatives.map((i) => (i.id === id ? { ...i, status } : i));
@@ -587,7 +562,7 @@ export async function updateCompanySettings(
   companyId: string,
   patch: Partial<CompanySettingsRow> & { companyName?: string; industry?: string; employeeCount?: number; revenueEUR?: number }
 ) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.settings = { ...store.settings, ...patch, companyId };
@@ -610,16 +585,7 @@ export async function updateCompanySettings(
   if (patch.seededAt !== undefined) payload.seeded_at = patch.seededAt;
 
   const { error } = await supabase.from("company_settings").upsert(payload);
-  if (error) {
-    // Retry without gwp_values if migration 004 not applied
-    if (payload.gwp_values) {
-      delete payload.gwp_values;
-      const retry = await supabase.from("company_settings").upsert(payload);
-      if (retry.error) throw new Error(retry.error.message);
-    } else {
-      throw new Error(error.message);
-    }
-  }
+  if (error) throw new Error("Workspace settings could not be saved. Check the required migrations and permissions.");
 
   if (patch.companyName || patch.industry || patch.employeeCount != null || patch.revenueEUR != null) {
     await supabase
@@ -637,7 +603,7 @@ export async function updateCompanySettings(
 }
 
 export async function addCustomFactor(companyId: string, factor: EmissionFactor) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.customFactors = [factor, ...store.customFactors];
@@ -646,7 +612,8 @@ export async function addCustomFactor(companyId: string, factor: EmissionFactor)
     return store.customFactors;
   }
   const supabase = createClient();
-  const { data } = await supabase.from("company_settings").select("custom_factors").eq("company_id", companyId).maybeSingle();
+  const { data, error: readError } = await supabase.from("company_settings").select("custom_factors").eq("company_id", companyId).maybeSingle();
+  if (readError) throw new Error("Could not verify existing custom factors.");
   const existing = Array.isArray(data?.custom_factors) ? data!.custom_factors : [];
   const next = [factor, ...existing];
   const { error } = await supabase.from("company_settings").upsert({
@@ -661,7 +628,7 @@ export async function createNotification(
   companyId: string,
   input: { title: string; message: string; href?: string; userId?: string }
 ) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     const n: DashboardNotification = {
@@ -696,7 +663,7 @@ export async function createNotification(
 }
 
 export async function markNotificationsRead(companyId: string, ids?: string[]) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.notifications = store.notifications.map((n) =>
@@ -713,7 +680,7 @@ export async function markNotificationsRead(companyId: string, ids?: string[]) {
 }
 
 export async function createTeamInvite(companyId: string, email: string, role = "member") {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     const invite: TeamInviteRow = {
@@ -774,7 +741,7 @@ export function buildCompanyFromBundle(
 
 export async function upsertAssessment(companyId: string, assessment: Assessment) {
   const next = { ...assessment, updatedAt: new Date().toISOString() };
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     const idx = store.assessments.findIndex((a) => a.id === next.id);
@@ -785,20 +752,12 @@ export async function upsertAssessment(companyId: string, assessment: Assessment
   }
   const supabase = createClient();
   const { error } = await supabase.from("assessments").upsert(assessmentToRow(next, companyId));
-  if (error) {
-    // Table may not exist yet — fall back to local
-    const store = readLocal(companyId);
-    const idx = store.assessments.findIndex((a) => a.id === next.id);
-    if (idx >= 0) store.assessments[idx] = next;
-    else store.assessments = [next, ...store.assessments];
-    writeLocal(companyId, store);
-    return next;
-  }
+  if (error) throw new Error("Assessment could not be saved to the workspace database.");
   return next;
 }
 
 export async function deleteAssessment(companyId: string, assessmentId: string) {
-  const useSb = await tablesAvailable();
+  const useSb = await tablesAvailable(companyId);
   if (!useSb) {
     const store = readLocal(companyId);
     store.assessments = store.assessments.filter((a) => a.id !== assessmentId);
@@ -806,14 +765,10 @@ export async function deleteAssessment(companyId: string, assessmentId: string) 
     return;
   }
   const supabase = createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("assessments")
     .delete()
     .eq("id", assessmentId)
-    .eq("company_id", companyId);
-  if (error) {
-    const store = readLocal(companyId);
-    store.assessments = store.assessments.filter((a) => a.id !== assessmentId);
-    writeLocal(companyId, store);
-  }
+    .eq("company_id", companyId).select("id").maybeSingle();
+  if (error || !data) throw new Error("Assessment deletion was not confirmed.");
 }

@@ -55,6 +55,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const supabase = createClient();
     let mounted = true;
     let settled = false;
+    let authGeneration = 0;
+    let currentUserId: string | null = null;
 
     const finishLoading = () => {
       if (!mounted || settled) return;
@@ -79,18 +81,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMembership(null);
     };
 
-    const loadUserData = async (currentUser: User) => {
+    const loadUserData = async (currentUser: User, generation: number) => {
       try {
         let profileData = await fetchProfile(currentUser.id);
         if (!profileData) {
           profileData = await upsertProfileFromAuth(currentUser);
         }
-        if (!mounted) return;
+        if (!mounted || generation !== authGeneration) return;
         setProfile(profileData);
 
         if (profileData?.onboarding_completed) {
           const companyData = await fetchUserCompany(currentUser.id);
-          if (!mounted) return;
+          if (!mounted || generation !== authGeneration) return;
           setCompany(companyData.company);
           setMembership(companyData.membership);
         }
@@ -102,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     supabase.auth
       .getSession()
       .then(async ({ data: { session: initialSession }, error }) => {
-        if (!mounted) return;
+        if (!mounted || authGeneration !== 0) return;
         if (error) {
           if (process.env.NODE_ENV === "development") {
             console.warn("[AuthProvider] getSession error:", error.message);
@@ -113,12 +115,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setSession(initialSession);
         setUser(initialSession?.user ?? null);
+        currentUserId = initialSession?.user?.id ?? null;
         if (initialSession?.user) {
-          await loadUserData(initialSession.user);
+          await loadUserData(initialSession.user, authGeneration);
         }
         finishLoading();
       })
       .catch(async (err) => {
+        if (!mounted || authGeneration !== 0) return;
         if (process.env.NODE_ENV === "development") {
           console.warn("[AuthProvider] getSession failed:", err);
         }
@@ -128,36 +132,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, newSession) => {
-      if (!mounted) return;
-
-      // Stale refresh tokens leave the app spinning on Loading
-      if (event === "TOKEN_REFRESHED" && !newSession) {
-        await clearBadSession();
-        finishLoading();
-        return;
-      }
-      if (event === "SIGNED_OUT") {
-        setSession(null);
-        setUser(null);
-        setProfile(null);
-        setCompany(null);
-        setMembership(null);
-        finishLoading();
-        return;
-      }
-
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
+      if (!mounted || event === "INITIAL_SESSION") return;
+      // The Supabase auth listener must return synchronously; calling Supabase
+      // APIs while its auth lock is held can stall the session.
+      const nextUser = newSession?.user ?? null;
+      const previousUserId = currentUserId;
+      currentUserId = nextUser?.id ?? null;
       setSession(newSession);
-      setUser(newSession?.user ?? null);
-
-      if (newSession?.user) {
-        await loadUserData(newSession.user);
-      } else {
-        setProfile(null);
-        setCompany(null);
-        setMembership(null);
-      }
-      finishLoading();
+      setUser(nextUser);
+      if (previousUserId === currentUserId && nextUser) return;
+      const generation = ++authGeneration;
+      setProfile(null);
+      setCompany(null);
+      setMembership(null);
+      if (!nextUser) { finishLoading(); return; }
+      window.setTimeout(() => {
+        if (!mounted || generation !== authGeneration) return;
+        void loadUserData(nextUser, generation).finally(finishLoading);
+      }, 0);
     });
 
     return () => {

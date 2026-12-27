@@ -1,7 +1,26 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { previewDatabaseLocked } from "@/lib/preview-database";
 
 export async function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  // Preview must not contact inherited production services before staging is configured.
+  if (previewDatabaseLocked()) {
+    if (pathname.startsWith("/api/") || pathname === "/auth/token") {
+      return NextResponse.json({ error: "Preview backend is locked until a separate staging database is configured." }, { status: 503 });
+    }
+    if (pathname.startsWith("/dashboard") || pathname.startsWith("/qai-mobile") ||
+        pathname === "/onboarding" || pathname.startsWith("/auth/")) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.search = "";
+      url.searchParams.set("error", "preview");
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
+  }
+  if (pathname.startsWith("/api/")) return NextResponse.next();
+
   // Supabase may redirect to Site URL with ?code= on / instead of /auth/callback
   if (request.nextUrl.pathname === "/" && request.nextUrl.searchParams.has("code")) {
     const url = request.nextUrl.clone();
@@ -9,7 +28,6 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const pathname = request.nextUrl.pathname;
   const needsAuth =
     pathname.startsWith("/dashboard") ||
     pathname.startsWith("/qai-mobile") ||
@@ -41,5 +59,6 @@ export const config = {
     "/login",
     "/onboarding",
     "/auth/:path*",
+    "/api/:path*",
   ],
 };

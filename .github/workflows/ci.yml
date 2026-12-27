@@ -21,6 +21,8 @@ jobs:
       - run: npm run test:overview
       - run: npm run test:qai
       - run: npm run test:actions
+      - run: npm run test:workspace
+      - run: npm run test:data-hub
 
   e2e:
     runs-on: ubuntu-latest

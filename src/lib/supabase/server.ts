@@ -1,7 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { previewDatabaseLocked } from "@/lib/preview-database";
 
 export async function createServerSupabaseClient() {
+  if (previewDatabaseLocked()) throw new Error("Preview database is locked.");
   const cookieStore = await cookies();
 
   return createServerClient(
