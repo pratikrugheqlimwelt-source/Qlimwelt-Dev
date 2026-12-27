@@ -16,7 +16,7 @@ const panel = "decision-panel min-w-0 rounded-2xl border p-5";
 const linkStyle = "inline-flex items-center gap-1.5 text-sm font-semibold text-[#9be476] hover:text-[#c1f4a5] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4";
 const categoryColors = ["#82D953", "#b5ef86", "#4d965d", "#809c84", "#d5e5d2", "#839095"];
 
-function Kpi({ label, value, detail, icon: Icon, highlight = false, warning = false }: { label: string; value: string; detail: string; icon: LucideIcon; highlight?: boolean; warning?: boolean }) {
+function Kpi({ label, value, detail, icon: Icon, highlight = false, warning = false, href }: { label: string; value: string; detail: string; icon: LucideIcon; highlight?: boolean; warning?: boolean; href?:string }) {
   return (
     <section className={panel + " flex min-h-[164px] flex-col justify-between gap-3 " + (highlight ? "decision-savings-hero" : "")}>
       <div className="flex items-start justify-between gap-3">
@@ -24,7 +24,7 @@ function Kpi({ label, value, detail, icon: Icon, highlight = false, warning = fa
         <div className={"flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border " + (warning ? "border-[#725329] bg-[#3a2c1e] text-[#efb46d]" : "border-[#3e5c36] bg-[#253a24] text-[#a7e984]")}><Icon className="h-5 w-5" aria-hidden /></div>
       </div>
       <div>
-        <p className={"break-words font-semibold leading-tight tracking-[-0.045em] tabular-nums " + (highlight ? "text-[clamp(1.9rem,3vw,3rem)] text-[#e1fbd3]" : "text-[clamp(1.55rem,2.4vw,2.25rem)] text-white")}>{value}</p>
+        <p className={"break-words font-semibold leading-tight tracking-[-0.045em] tabular-nums " + (highlight ? "text-[clamp(1.9rem,3vw,3rem)] text-[#e1fbd3]" : "text-[clamp(1.55rem,2.4vw,2.25rem)] text-white")}>{href?<Link href={href} className="inline-flex items-center gap-2 hover:underline text-[#b5ef86]">{value}<ArrowRight className="h-5 w-5"/></Link>:value}</p>
         <p className="mt-2 text-xs leading-relaxed text-[#aeb9ae]">{detail}</p>
       </div>
     </section>
@@ -38,6 +38,7 @@ type BusinessOverviewContentProps = {
   totalTCO2e: number;
   filters: DashboardFilters;
   opportunitiesHref?: string;
+  actionsHref?:string;
   suppliersHref?: string;
   riskHref?: string;
   carbonHref?: string;
@@ -70,7 +71,7 @@ export function BusinessOverviewPage() {
 export function BusinessOverviewContent({
   filteredActivities, suppliers, reductionInitiatives, totalTCO2e, filters,
   loading = false, saving = false, isBlankWorkspace = false, onResetFilters, onLoadSampleData,
-  opportunitiesHref = "/dashboard/reduction-planner", suppliersHref = "/dashboard/suppliers", riskHref = "/dashboard/risk-monitor", carbonHref,
+  opportunitiesHref = "/dashboard/reduction-planner", actionsHref="/dashboard/action-plans", suppliersHref = "/dashboard/suppliers", riskHref = "/dashboard/risk-monitor", carbonHref,
 }: BusinessOverviewContentProps) {
   const { t, locale } = useLocale();
 
@@ -135,7 +136,7 @@ export function BusinessOverviewContent({
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.15fr)]">
         <Kpi label={t("decision.savings")} value={money(result.estimatedAnnualSavings)} detail={t("decision.savingsDetail")} icon={Coins} highlight />
-        <Kpi label={t("decision.realized")} value="—" detail={t("decision.realizedDetail", { count: result.completedCount })} icon={CircleCheck} />
+        <Kpi label={locale==="de"?"Gemessene Ergebnisse":"Measured outcomes"} value={locale==="de"?"Ansehen":"Review"} detail={locale==="de"?"Nachweisbasierte Ergebnisse je Maßnahme":"Evidence-linked outcomes per initiative"} icon={CircleCheck} href={actionsHref} />
         <Kpi label={t("decision.supplierReview")} value={number.format(result.suppliersToReview.length)} detail={t("decision.supplierReviewDetail")} icon={ShieldAlert} warning={result.suppliersToReview.length > 0} />
         <Kpi label={t("decision.footprint")} value={filteredActivities.length ? number.format(totalTCO2e) + " tCO₂e" : "—"} detail={locale==="de"?"Erfasste Emissionen · alternative Scope-2-Methoden können enthalten sein":"Recorded emissions · may include alternative Scope 2 methods"} icon={Leaf} />
       </div>
@@ -209,7 +210,7 @@ export function BusinessOverviewContent({
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold">{t("decision.recommendedActions")}</h2>
-            <Link href={opportunitiesHref} className={linkStyle}>{t("decision.viewAll")} <ArrowRight className="h-4 w-4" /></Link>
+            <Link href={actionsHref} className={linkStyle}>{locale==="de"?"Umsetzung verfolgen":"Track execution"} <ArrowRight className="h-4 w-4" /></Link>
           </div>
           {count ? <div className="mt-4 overflow-x-auto">
             <table className="w-full min-w-[450px] text-left text-sm">

@@ -33,7 +33,8 @@
     "test:bom:pact:6": "npx tsx src/lib/bom/carbon/pact/pact-6.test.ts",
     "test:bom:pact:7": "npx tsx src/lib/bom/carbon/pact/pact-7.test.ts",
     "test:bom:pact:8": "npx tsx src/lib/bom/carbon/pact/pact-8.test.ts",
-    "test:qai": "npx tsx src/lib/qai-decision.test.ts"
+    "test:qai": "npx tsx src/lib/qai-decision.test.ts",
+    "test:actions": "npx tsx src/lib/decision-actions.test.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

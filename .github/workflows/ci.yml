@@ -19,6 +19,8 @@ jobs:
       - run: npm run lint
       - run: npm run test:calc
       - run: npm run test:overview
+      - run: npm run test:qai
+      - run: npm run test:actions
 
   e2e:
     runs-on: ubuntu-latest

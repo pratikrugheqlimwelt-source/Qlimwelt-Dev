@@ -8,6 +8,7 @@ import {
   Factory,
   BadgeCheck,
   ListChecks,
+  ClipboardList,
   DatabaseZap,
   Plug,
   Layers2,
@@ -49,6 +50,7 @@ const NAV_GROUP_DEFS = [
     items: [
       { href: "/dashboard/overview", labelKey: "dashNav.overview", icon: Gauge },
       { href: "/dashboard/reduction-planner", labelKey: "decision.opportunitiesNav", icon: TrendingDown },
+      { href: "/dashboard/action-plans", labelKey: "decision.actionPlans", icon: ClipboardList },
       { href: "/dashboard/suppliers", labelKey: "resourcesPage.suppliers", icon: UsersRound },
       { href: "/dashboard/resources", labelKey: "decision.resourcesNav", icon: Layers2 },
       { href: "/dashboard/risk-monitor", labelKey: "decision.riskMonitor", icon: ShieldAlert },
@@ -150,7 +152,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         label: t(g.labelKey),
         items: g.items.map((item) => ({
           href: item.href,
-          label: item.labelKey==="dashNav.climateIntelligence"?"QAI":item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
+          label: item.labelKey==="decision.actionPlans"?(locale==="de"?"Maßnahmen":"Actions"):item.labelKey==="dashNav.climateIntelligence"?"QAI":item.labelKey==="dashNav.dataCollection"?(locale==="de"?"Daten-Hub":"Data Hub"):t(item.labelKey),
           icon: item.icon,
         })),
       })),
@@ -203,7 +205,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || isActive("/dashboard/climate-intelligence") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
+    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/action-plans") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || isActive("/dashboard/climate-intelligence") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
       {mobileOpen && (
         <button
           type="button"

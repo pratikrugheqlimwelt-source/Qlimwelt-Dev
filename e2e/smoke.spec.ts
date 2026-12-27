@@ -132,6 +132,33 @@ test.describe("Qlimwelt smoke", () => {
     await expect(page.getByRole("heading",{name:"Live connectors are not implemented yet"})).toBeVisible();
   });
 
+  test("action tracker previews owners, deadlines and reviewed outcomes without writes", async ({ page }) => {
+    await page.goto("/preview-dashboard");
+    await page.getByRole("link",{name:"Actions",exact:true}).click();
+    await expect(page).toHaveURL(/\/preview-dashboard\/action-plans$/);
+    await expect(page.getByRole("heading",{name:"Action management"})).toBeVisible();
+    await expect(page.getByText(/Read-only demonstration. All owners/)).toBeVisible();
+    await page.getByRole("button",{name:/Review material purchasing/}).click();
+    await expect(page.getByText("€3,500.00",{exact:true})).toBeVisible();
+    await expect(page.getByText("Workspace outcome reviewed",{exact:true})).toBeVisible();
+    await expect(page.getByLabel("Responsible person or team")).toBeDisabled();
+    await expect(page.getByRole("button",{name:"Save action",exact:true})).toHaveCount(0);
+    await page.getByLabel("Filter",{exact:true}).selectOption("unassigned");
+    await expect(page.getByRole("button",{name:/Consolidate regional shipments/})).toBeVisible();
+    await expect(page.getByRole("button",{name:/Review material purchasing/})).toHaveCount(0);
+  });
+
+  test("QAI preview supports traceable savings and rejects unsupported forecasts", async ({ page }) => {
+    await page.goto("/preview-dashboard/qai");
+    await expect(page.getByRole("heading",{name:"QAI Decision Intelligence"})).toBeVisible();
+    await page.getByRole("button",{name:"Where could we save money?"}).click();
+    await expect(page.getByRole("heading",{name:"Where you could save"})).toBeVisible();
+    await expect(page.getByText("€184,500",{exact:true})).toBeVisible();
+    await page.getByRole("textbox",{name:"Question",exact:true}).fill("Forecast actual costs");
+    await page.getByRole("button",{name:"Ask",exact:true}).click();
+    await expect(page.getByRole("heading",{name:"This question needs a different method"})).toBeVisible();
+  });
+
   test("marketing home loads", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("link", { name: /get started/i }).first()).toBeVisible();

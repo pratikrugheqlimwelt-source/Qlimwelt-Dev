@@ -77,8 +77,8 @@ export function OpportunitiesContent({ initiatives, loading = false, saving = fa
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div><h1 className="text-[clamp(1.85rem,3vw,2.5rem)] font-semibold tracking-[-0.045em]">{t("decision.opportunitiesTitle")}</h1>
         <p className="mt-1.5 text-sm text-[#aeb9ae]">{t("decision.opportunitiesSubtitle")}</p></div>
-      {onSave ? <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="decision-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"><Plus className="h-4 w-4" />{t("reductionPage.addInitiative")}</button>
-        : <Link href="/dashboard/reduction-planner" className="decision-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">{tr("Open workspace to add initiatives", "Zum Arbeitsbereich für neue Maßnahmen")} <ArrowRight className="h-4 w-4" /></Link>}
+      <div className="flex flex-wrap gap-2"><Link href={onSave?"/dashboard/action-plans":"/preview-dashboard/action-plans"} className="decision-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">{tr("Manage execution", "Umsetzung verwalten")}<ArrowRight className="h-4 w-4"/></Link>{onSave ? <button type="button" onClick={() => setShowForm((v) => !v)} aria-expanded={showForm} className="decision-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"><Plus className="h-4 w-4" />{t("reductionPage.addInitiative")}</button>
+        : <Link href="/dashboard/reduction-planner" className="decision-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold">{tr("Open workspace to add initiatives", "Zum Arbeitsbereich für neue Maßnahmen")} <ArrowRight className="h-4 w-4" /></Link>}</div>
     </div>
     {showForm && onSave && <InitiativeForm saving={saving} onCancel={() => setShowForm(false)} onSave={async (item) => { await onSave(item); setShowForm(false); }} />}
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

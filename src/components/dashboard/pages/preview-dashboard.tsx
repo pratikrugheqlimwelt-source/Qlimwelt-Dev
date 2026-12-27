@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, BrainCircuit, CalendarDays, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { ArrowRight, BrainCircuit, CalendarDays, ClipboardList, DatabaseZap, Factory, Gauge, Layers2, Settings2, ShieldAlert, TrendingDown, UsersRound } from "lucide-react";
+import { ActionPlansContent } from "@/components/dashboard/pages/action-plans-page";
+import type { DecisionAction } from "@/lib/decision-actions";
 import { QaiDecisionContent } from "@/components/dashboard/pages/qai-decision-page";
 import { DataHubContent } from "@/components/dashboard/pages/data-hub-page";
 import { CarbonReportingContent } from "@/components/dashboard/pages/carbon-reporting-page";
@@ -79,13 +81,21 @@ const opportunities: ReductionInitiative[] = [
   confidence: 0, expectedLifetimeYears: 5, difficulty: (["low", "low", "medium", "high", "medium", "low"] as const)[index],
 }));
 
-export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" | "resources" | "risk-monitor" | "carbon-reporting" | "data-hub" | "qai" }) {
+const sampleActions: DecisionAction[] = [
+  {initiativeId:"preview-initiative-0",owner:"Procurement team",dueDate:"2026-12-15",progress:45,notes:"Compare supplier quotes and documented scope.",outcome:null,revision:1,reviewed:false,reviewedAt:null},
+  {initiativeId:"preview-initiative-1",owner:"Purchasing lead",dueDate:"2027-01-15",progress:70,notes:"Illustrative comparison of purchasing costs for November.",outcome:{start:"2026-11-01",end:"2026-11-30",baseline:22000,actual:18500,evidence:"DEMO-FIN-011 · illustrative cost comparison"},revision:2,reviewed:true,reviewedAt:"2026-12-11T00:00:00Z"},
+  {initiativeId:"preview-initiative-2",owner:"Energy manager",dueDate:"2027-02-15",progress:20,notes:"Review metered activity and invoices.",outcome:null,revision:1,reviewed:false,reviewedAt:null},
+  {initiativeId:"preview-initiative-3",owner:"Maintenance team",dueDate:"2027-01-30",progress:60,notes:"Illustrative evidence awaits review.",outcome:{start:"2026-11-01",end:"2026-11-30",baseline:11500,actual:10200,evidence:"DEMO-ENERGY-002 · illustrative invoice comparison"},revision:1,reviewed:false,reviewedAt:null},
+];
+
+export function PreviewDashboard({ section = "overview" }: { section?: "overview" | "opportunities" | "suppliers" | "resources" | "risk-monitor" | "carbon-reporting" | "data-hub" | "qai" | "action-plans" }) {
   const { locale, t } = useLocale();
   const activeHref = section === "overview" ? "/preview-dashboard" : "/preview-dashboard/" + section;
-  const workspaceHref = section === "qai" ? "/dashboard/climate-intelligence" : section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : section === "resources" ? "/dashboard/resources" : section === "risk-monitor" ? "/dashboard/risk-monitor" : section === "carbon-reporting" ? "/dashboard/carbon-reporting" : section === "data-hub" ? "/dashboard/data-collection" : "/dashboard/reduction-planner";
+  const workspaceHref = section === "action-plans" ? "/dashboard/action-plans" : section === "qai" ? "/dashboard/climate-intelligence" : section === "overview" ? "/dashboard/overview" : section === "suppliers" ? "/dashboard/suppliers" : section === "resources" ? "/dashboard/resources" : section === "risk-monitor" ? "/dashboard/risk-monitor" : section === "carbon-reporting" ? "/dashboard/carbon-reporting" : section === "data-hub" ? "/dashboard/data-collection" : "/dashboard/reduction-planner";
   const nav = [
     ["/preview-dashboard", t("dashNav.overview"), Gauge],
     ["/preview-dashboard/opportunities", t("decision.opportunitiesNav"), TrendingDown],
+    ["/preview-dashboard/action-plans", locale==="de"?"Maßnahmen":"Actions", ClipboardList],
     ["/preview-dashboard/suppliers", t("resourcesPage.suppliers"), UsersRound],
     ["/preview-dashboard/resources", t("decision.resourcesNav"), Layers2],
     ["/preview-dashboard/risk-monitor", t("decision.riskMonitor"), ShieldAlert],
@@ -111,7 +121,7 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
     </aside>
     <div className="min-w-0">
       <header className="decision-chrome flex flex-wrap items-center justify-between gap-3 border-b px-4 py-4 md:px-7">
-        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + (section==="qai"?"QAI":section==="data-hub"?(locale==="de"?"Daten-Hub":"Data Hub"):t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : section === "resources" ? "decision.resourcesNav" : section === "risk-monitor" ? "decision.riskMonitor" : section === "carbon-reporting" ? "decision.carbonNav" : "decision.opportunitiesTitle"))}</p>
+        <p className="text-sm font-medium text-[#c5cec4]">{(locale === "de" ? "Vorschau / " : "Preview / ") + (section==="action-plans"?(locale==="de"?"Maßnahmen":"Actions"):section==="qai"?"QAI":section==="data-hub"?(locale==="de"?"Daten-Hub":"Data Hub"):t(section === "overview" ? "decision.title" : section === "suppliers" ? "resourcesPage.suppliers" : section === "resources" ? "decision.resourcesNav" : section === "risk-monitor" ? "decision.riskMonitor" : section === "carbon-reporting" ? "decision.carbonNav" : "decision.opportunitiesTitle"))}</p>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="decision-secondary rounded-xl px-3.5 py-2 text-xs font-semibold">Nordwerk (demo)</span>
           <span className="decision-secondary inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"><CalendarDays className="h-4 w-4 text-[#9be476]" aria-hidden />FY 2026</span>
@@ -123,8 +133,9 @@ export function PreviewDashboard({ section = "overview" }: { section?: "overview
           <p>{locale === "de" ? "Schreibgeschützte Vorschau · ausschließlich Beispieldaten. Arbeitsbereich und Änderungen erfordern eine Anmeldung." : "Read-only preview · illustrative data only. Workspace data and changes require sign-in."}</p>
           <Link href={workspaceHref} className="inline-flex items-center gap-1 font-semibold text-[#b5ef86] hover:underline">{locale === "de" ? "Zum echten Arbeitsbereich" : "Open authenticated workspace"}<ArrowRight className="h-4 w-4" /></Link>
         </div>
-        {section === "qai" ? <QaiDecisionContent activities={activities} facilities={facilities} suppliers={suppliers} initiatives={opportunities} reportingYear={2026} source="demo" sample /> : section === "data-hub" ? <DataHubContent activities={activities} facilities={facilities} demo riskHref="/preview-dashboard/risk-monitor" inventoryHref="/preview-dashboard/carbon-reporting" /> : section === "carbon-reporting" ? <CarbonReportingContent activities={activities} facilities={facilities} company="Nordwerk (demo)" demo riskHref="/preview-dashboard/risk-monitor" /> : section === "risk-monitor" ? <RiskMonitorContent activities={activities} suppliers={suppliers} facilities={facilities} suppliersHref="/preview-dashboard/suppliers" inventoryHref="/preview-dashboard/carbon-reporting" /> : section === "resources" ? <ResourcesContent activities={activities} facilities={facilities} vehicles={vehicles} initiatives={opportunities} reportingYear={2026} opportunitiesHref="/preview-dashboard/opportunities" demo /> : section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
+        {section === "action-plans" ? <ActionPlansContent initiatives={opportunities} actions={sampleActions} preview sample today="2026-12-26"/> : section === "qai" ? <QaiDecisionContent activities={activities} facilities={facilities} suppliers={suppliers} initiatives={opportunities} reportingYear={2026} source="demo" sample /> : section === "data-hub" ? <DataHubContent activities={activities} facilities={facilities} demo riskHref="/preview-dashboard/risk-monitor" inventoryHref="/preview-dashboard/carbon-reporting" /> : section === "carbon-reporting" ? <CarbonReportingContent activities={activities} facilities={facilities} company="Nordwerk (demo)" demo riskHref="/preview-dashboard/risk-monitor" /> : section === "risk-monitor" ? <RiskMonitorContent activities={activities} suppliers={suppliers} facilities={facilities} suppliersHref="/preview-dashboard/suppliers" inventoryHref="/preview-dashboard/carbon-reporting" /> : section === "resources" ? <ResourcesContent activities={activities} facilities={facilities} vehicles={vehicles} initiatives={opportunities} reportingYear={2026} opportunitiesHref="/preview-dashboard/opportunities" demo /> : section === "suppliers" ? <SuppliersContent suppliers={suppliers} initiatives={opportunities} activities={activities} opportunitiesHref="/preview-dashboard/opportunities" /> : section === "opportunities" ? <OpportunitiesContent initiatives={opportunities} /> : <BusinessOverviewContent
           opportunitiesHref="/preview-dashboard/opportunities"
+          actionsHref="/preview-dashboard/action-plans"
           suppliersHref="/preview-dashboard/suppliers"
           riskHref="/preview-dashboard/risk-monitor"
           carbonHref="/preview-dashboard/carbon-reporting"
