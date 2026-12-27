@@ -68,7 +68,7 @@ test.beforeAll(async () => {
   ]));
   ok(await service.from("reduction_initiatives").insert([
     { id: "ci-plan-a", company_id: tenantA, name: "Alpha efficiency plan", category: "Energy", annual_financial_saving: 13000, annual_operating_cost: 655 },
-    { id: "ci-plan-b", company_id: tenantB, name: "Beta confidential plan", category: "Energy", annual_financial_saving: 98765 },
+    { id: "ci-plan-b", company_id: tenantB, name: "Beta confidential plan", category: "Energy", annual_financial_saving: 98765, annual_operating_cost: 0 },
   ]));
   ok(await service.from("emission_activities").insert([
     { id: "ci-activity-a", company_id: tenantA, period: "2026-06", facility_id: "ci-a", country: "DE", business_unit_id: "bu-ops", scope: "scope1", category: "Stationary combustion", activity_value: 23000, emission_factor_value: 1, activity_unit: "kWh" },
