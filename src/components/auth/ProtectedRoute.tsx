@@ -21,10 +21,11 @@ function isDevSeedPreview() {
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requireOnboarding?: boolean;
+  requireWorkspace?: boolean;
 }
 
-export function ProtectedRoute({ children, requireOnboarding = true }: ProtectedRouteProps) {
-  const { user, profile, loading } = useAuth();
+export function ProtectedRoute({ children, requireOnboarding = true, requireWorkspace = false }: ProtectedRouteProps) {
+  const { user, profile, company, membership, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const [allowDevPreview, setAllowDevPreview] = useState(false);
@@ -50,7 +51,7 @@ export function ProtectedRoute({ children, requireOnboarding = true }: Protected
 
   useEffect(() => {
     if (!seedChecked || loading) return;
-    if (allowDevPreview) return;
+    if (allowDevPreview && !user) return;
 
     if (!user) {
       router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
@@ -62,7 +63,7 @@ export function ProtectedRoute({ children, requireOnboarding = true }: Protected
     }
   }, [user, profile, loading, router, pathname, requireOnboarding, allowDevPreview, seedChecked]);
 
-  if (allowDevPreview) {
+  if (allowDevPreview && !user && !loading) {
     return <>{children}</>;
   }
 
@@ -70,5 +71,15 @@ export function ProtectedRoute({ children, requireOnboarding = true }: Protected
     return <AuthLoadingScreen message="Checking your session…" />;
   }
 
+  if ((requireOnboarding && !profile) ||
+      (requireWorkspace && (!company || !membership || membership.company_id !== company.id || membership.user_id !== user.id))) {
+    return <main className="flex min-h-screen items-center justify-center bg-background p-6">
+      <section role="alert" className="w-full max-w-md rounded-2xl border bg-card p-6 text-card-foreground shadow-sm">
+        <h1 className="text-xl font-semibold">Workspace access could not be verified</h1>
+        <p className="mt-3 text-sm text-muted-foreground">No workspace data has been loaded. Retry or ask your administrator to check your profile and company membership.</p>
+        <button type="button" onClick={() => window.location.reload()} className="mt-5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Retry verification</button>
+      </section>
+    </main>;
+  }
   return <>{children}</>;
 }

@@ -7,6 +7,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { PublicOnlyRoute } from "@/components/auth/PublicOnlyRoute";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
 import { useT } from "@/components/i18n/locale-provider";
+import { previewDatabaseLocked } from "@/lib/preview-database";
 
 export default function LoginPage() {
   const searchParams = useSearchParams();
@@ -49,7 +50,12 @@ export default function LoginPage() {
             </p>
           )}
 
-          <GoogleSignInButton redirectTo={redirect} />
+          {previewDatabaseLocked() ? (
+            <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+              <p role="status">Live sign-in is paused in this preview until an isolated staging database is configured.</p>
+              <Link className="font-semibold underline" href="/preview-dashboard">Open read-only dashboard preview</Link>
+            </div>
+          ) : <GoogleSignInButton redirectTo={redirect} />}
 
           <p className="text-center text-xs leading-relaxed text-muted-foreground">
             {t("login.privacy")}
