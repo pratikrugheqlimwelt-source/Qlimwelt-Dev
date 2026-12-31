@@ -32,7 +32,7 @@ interface TeamMemberRow {
 
 export default function TeamPage() {
   const { company, membership, profile } = useAuth();
-  const { inviteTeamMember, saving } = useDashboard();
+  const { refresh } = useDashboard();
   const t = useT();
   const [members, setMembers] = useState<TeamMemberRow[]>([]);
   const [invites, setInvites] = useState<TeamInviteRow[]>([]);
@@ -40,6 +40,7 @@ export default function TeamPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("member");
+  const [sending, setSending] = useState(false);
 
   const isAdmin = membership?.role === "admin";
 
@@ -74,37 +75,36 @@ export default function TeamPage() {
 
   const handleInvite = async () => {
     const trimmed = email.trim();
-    if (!trimmed || !trimmed.includes("@")) return;
-    await inviteTeamMember(trimmed, role);
+    if (!trimmed || !trimmed.includes("@") || sending || !isAdmin) return;
+    setSending(true);
     try {
       const res = await fetch("/api/team/invites/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({
-          email: trimmed,
-          role,
-          companyName: company?.name ?? "Qlimwelt",
-        }),
+        body: JSON.stringify({ email: trimmed, role }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; emailed?: boolean };
-      if (res.ok && data.emailed) {
-        toast({ title: t("teamPage.toastInviteEmailed", { email: trimmed }), variant: "success" });
-      } else if (res.ok) {
-        toast({
-          title: t("teamPage.toastInviteRecorded"),
-          description: t("teamPage.toastEmailUnavailable"),
-        });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; emailed?: boolean; error?: string };
+      if (!res.ok || data.ok !== true) {
+        throw new Error(data.error ?? t("teamPage.toastTryAgain"));
       }
-    } catch {
+      if (data.emailed) {
+        toast({ title: t("teamPage.toastInviteEmailed", { email: trimmed }), variant: "success" });
+      } else {
+        toast({ title: t("teamPage.toastInviteRecorded"), description: t("teamPage.toastEmailUnavailable") });
+      }
+      setEmail("");
+      setShowInvite(false);
+      await Promise.allSettled([reload(), refresh()]);
+    } catch (err) {
       toast({
-        title: t("teamPage.toastInviteRecorded"),
-        description: t("teamPage.toastEmailFailed"),
+        title: t("teamPage.toastTryAgain"),
+        description: err instanceof Error ? err.message : t("teamPage.toastTryAgain"),
+        variant: "destructive",
       });
+    } finally {
+      setSending(false);
     }
-    setEmail("");
-    setShowInvite(false);
-    await reload();
   };
 
   const handleRevoke = async (inviteId: string) => {
@@ -171,8 +171,8 @@ export default function TeamPage() {
               </select>
             </div>
             <div className="flex items-end gap-2">
-              <Button onClick={() => void handleInvite()} disabled={saving || !email.includes("@")}>
-                {saving ? t("teamPage.sending") : t("teamPage.sendInvite")}
+              <Button onClick={() => void handleInvite()} disabled={sending || !email.includes("@")}>
+                {sending ? t("teamPage.sending") : t("teamPage.sendInvite")}
               </Button>
               <Button variant="ghost" onClick={() => setShowInvite(false)}>{t("common.cancel")}</Button>
             </div>
