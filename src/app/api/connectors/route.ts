@@ -18,11 +18,12 @@ export async function GET() {
   }
 
   const { supabase, companyId } = auth.ctx;
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("connector_interest")
     .select("connector_id")
     .eq("company_id", companyId);
 
+  if (error) return NextResponse.json({ error: "Connector interest could not be read." }, { status: 503 });
   return NextResponse.json({
     categories: CONNECTOR_CATEGORIES,
     connectors: CONNECTOR_CATALOG,

@@ -58,7 +58,8 @@ export async function requireCompanyAuth(): Promise<
 }
 
 export function csvEscape(value: unknown): string {
-  const s = value == null ? "" : String(value);
+  let s = value == null ? "" : String(value);
+  if (typeof value === "string" && (/^[\s\u0000-\u001f]*[=+@-]/.test(s) || /^[\t\r\n]/.test(s))) s = "\'" + s;
   return `"${s.replace(/"/g, '""')}"`;
 }
 

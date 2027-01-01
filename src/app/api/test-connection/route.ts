@@ -1,9 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
-import { testConnectionService } from "@/lib/connected-systems/service";
-import type { ConnectPayload } from "@/lib/connected-systems/types";
-
-export async function POST(request: NextRequest) {
-  const body = (await request.json()) as ConnectPayload;
-  const result = testConnectionService(body);
-  return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+import { NextResponse } from "next/server";
+import { requireCompanyAuth } from "@/lib/export/auth";
+/** Do not accept credentials, create a simulated connection, or fabricate sync records. */
+export async function POST() {
+  const auth = await requireCompanyAuth();
+  if (!auth.ok) return auth.response;
+  return NextResponse.json({ error: "Live connector operations are unavailable. Import exported CSV or Excel data in Data Hub.", code: "CONNECTOR_NOT_LIVE" }, { status: 409 });
 }

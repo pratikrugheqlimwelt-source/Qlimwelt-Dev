@@ -972,6 +972,10 @@ const en: Dict = {
     },
   },
   compliancePage: {
+    workspaceDelete: "Delete",
+    workspaceDeleteConfirm: "Permanently delete {name} from this workspace? This cannot be undone.",
+    workspaceDeleteSuccess: "Evidence deleted",
+    workspaceDeleteFailed: "Evidence deletion was not fully confirmed.",
     workspaceUploadHistory: "Recent saved upload records, not a full audit log.",
     workspaceInsight: "Inventory readiness: {pct}% from {count} saved records. Average quality score: {dq}%. Review priority: {gap}. This is a rule-based data-quality indicator, not legal advice.",
     workspaceReview: "independent completeness review",

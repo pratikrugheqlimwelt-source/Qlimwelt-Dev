@@ -972,6 +972,10 @@ const de: Dict = {
     },
   },
   compliancePage: {
+    workspaceDelete: "Löschen",
+    workspaceDeleteConfirm: "{name} dauerhaft aus diesem Arbeitsbereich löschen? Dies kann nicht rückgängig gemacht werden.",
+    workspaceDeleteSuccess: "Nachweis gelöscht",
+    workspaceDeleteFailed: "Löschen des Nachweises nicht vollständig bestätigt.",
     workspaceUploadHistory: "Letzte gespeicherte Uploads, kein vollständiges Auditprotokoll.",
     workspaceInsight: "Datenbereitschaft: {pct}% aus {count} Datensätzen. Qualität: {dq}%. Prüfpriorität: {gap}. Regelbasierter Indikator, keine Rechtsberatung.",
     workspaceReview: "unabhängige Vollständigkeitsprüfung",

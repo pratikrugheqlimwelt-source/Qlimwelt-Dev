@@ -1,9 +1,10 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   attachmentResponse,
   requireCompanyAuth,
   toCsv,
 } from "@/lib/export/auth";
+import { readExportRows } from "@/lib/export/rows";
 import { brandedCsvPreamble } from "@/lib/reports/branded-pdf";
 import { activityToCalculation } from "@/lib/calculations/engine";
 import { mapActivity } from "@/services/carbon/mappers";
@@ -17,30 +18,16 @@ export async function GET(request: NextRequest) {
   const format = request.nextUrl.searchParams.get("format") === "json" ? "json" : "csv";
   const period = request.nextUrl.searchParams.get("period");
 
-  let query = supabase
-    .from("emission_activities")
-    .select("*")
-    .eq("company_id", companyId)
-    .order("period", { ascending: false });
-
-  if (period && period !== "all") {
-    query = query.eq("period", period);
-  }
-
-  const [{ data, error }, { data: company }] = await Promise.all([
-    query,
-    supabase.from("companies").select("name, industry").eq("id", companyId).maybeSingle(),
+  try {
+  const [data, companyResult] = await Promise.all([
+    readExportRows(auth.ctx, "emission_activities", period),
+    supabase.from("companies").select("name, industry").eq("id", companyId).single(),
   ]);
-
-  if (error) {
-    return attachmentResponse(
-      format === "json" ? "[]" : "id,period,scope,category,source,activity_value,unit,tco2e\n",
-      `activities.${format === "json" ? "json" : "csv"}`,
-      format
-    );
-  }
+  if (companyResult.error || !companyResult.data) throw new Error("Workspace unavailable.");
+  const company = companyResult.data;
 
   const activities = (data ?? []).map((row) => mapActivity(row as Record<string, unknown>)) as EmissionActivity[];
+  if (activities.some(a => !["scope1","scope2","scope3"].includes(a.scope) || !Number.isFinite(activityToCalculation(a).emissionsTCO2e))) throw new Error("Invalid inventory records.");
   const generatedAt = new Date().toISOString();
   const periodLabel = period ?? "all";
 
@@ -88,4 +75,7 @@ export async function GET(request: NextRequest) {
   ];
 
   return attachmentResponse(toCsv(rows), "activities.csv", "csv");
+  } catch {
+    return NextResponse.json({ error: "Export not generated. Workspace data is unavailable or exceeds the 5,000-row limit." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
 }

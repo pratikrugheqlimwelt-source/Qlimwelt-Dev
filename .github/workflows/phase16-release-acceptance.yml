@@ -1,0 +1,82 @@
+name: Phase 16 release acceptance (disposable database)
+
+on:
+  push:
+    branches: [feature/phase-11-cloud-staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase16-staging-release-acceptance
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: node --experimental-vm-modules scripts/test-compliance-storage.mjs
+      - name: Run existing calculation, compliance-adjacent, product and decision regression suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in calc overview data-hub qai actions workspace bom bom:carbon bom:quality bom:analytics bom:scenario bom:supplier-pcf bom:connectors bom:readiness bom:pact bom:pact:3b bom:pact:3c bom:pact:4 bom:pact:5 bom:pact:6 bom:pact:7 bom:pact:8; do
+            npm run "test:$suite"
+          done
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: "true"
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf # v2.1.1
+        with:
+          version: "3.8.0"
+      - name: Start disposable local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never link the CLI to a hosted project; no cloud credentials.
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_SERVICE_ROLE_KEY
+          test ! -f supabase/config.toml && supabase init
+          supabase start > "$RUNNER_TEMP/phase10-start.log"
+          supabase status -o json > "$RUNNER_TEMP/phase10-status.json"
+          node scripts/phase10-local-env.mjs "$RUNNER_TEMP/phase10-status.json"
+      - name: Validate all migrations and database row-level permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t dbs < <(docker ps --filter 'name=supabase_db_' --format '{{.Names}}')
+          test "${#dbs[@]}" = 1
+          db="${dbs[0]}"
+          docker exec "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select version from supabase_migrations.schema_migrations order by version"
+          count=$(docker exec "$db" psql -X -At -U postgres -d postgres -v ON_ERROR_STOP=1 -c "select count(*) from supabase_migrations.schema_migrations")
+          test "$count" = 15
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase10_workspace_rls.sql
+      - name: Install app dependencies
+        run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx playwright install --with-deps chromium
+      - name: Real Auth, API persistence and tenant-isolated dashboard
+        run: npx playwright test --config playwright.phase10.config.ts
+      - name: Stop disposable Supabase
+        if: always()
+        run: supabase stop --no-backup

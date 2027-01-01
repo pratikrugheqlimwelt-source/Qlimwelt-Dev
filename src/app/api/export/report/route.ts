@@ -1,9 +1,10 @@
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   attachmentResponse,
   requireCompanyAuth,
   toCsv,
 } from "@/lib/export/auth";
+import { readExportRows } from "@/lib/export/rows";
 import { brandedCsvPreamble } from "@/lib/reports/branded-pdf";
 import { activityToCalculation, sumByScope, sumEmissionsTCO2e } from "@/lib/calculations/engine";
 import { mapActivity, mapFacility, mapInitiative, mapTarget, mapVehicle } from "@/services/carbon/mappers";
@@ -30,24 +31,17 @@ export async function GET(request: NextRequest) {
   const type: ReportType = REPORT_TYPES.includes(typeParam) ? typeParam : "ghg";
   const period = request.nextUrl.searchParams.get("period");
 
-  let actQuery = supabase.from("emission_activities").select("*").eq("company_id", companyId);
-  if (period && period !== "all") actQuery = actQuery.eq("period", period);
-
-  const [
-    { data: actData },
-    { data: facData },
-    { data: vehData },
-    { data: initData },
-    { data: targetRow },
-    { data: company },
-  ] = await Promise.all([
-    actQuery,
-    supabase.from("facilities").select("*").eq("company_id", companyId),
-    supabase.from("vehicles").select("*").eq("company_id", companyId),
-    supabase.from("reduction_initiatives").select("*").eq("company_id", companyId),
+  try {
+  const [actData, facData, vehData, initData, targetResult, companyResult] = await Promise.all([
+    readExportRows(auth.ctx, "emission_activities", period),
+    readExportRows(auth.ctx, "facilities"),
+    readExportRows(auth.ctx, "vehicles"),
+    readExportRows(auth.ctx, "reduction_initiatives"),
     supabase.from("climate_targets").select("*").eq("company_id", companyId).limit(1).maybeSingle(),
-    supabase.from("companies").select("name, industry").eq("id", companyId).maybeSingle(),
+    supabase.from("companies").select("name, industry").eq("id", companyId).single(),
   ]);
+  if (companyResult.error || !companyResult.data || targetResult.error) throw new Error("Workspace unavailable.");
+  const company = companyResult.data, targetRow = targetResult.data;
 
   const activities = (actData ?? []).map((r) => mapActivity(r as Record<string, unknown>)) as EmissionActivity[];
   const facilities = (facData ?? []).map((r) => mapFacility(r as Record<string, unknown>));
@@ -58,6 +52,7 @@ export async function GET(request: NextRequest) {
   const scopes = sumByScope(activities);
   const companyName = company?.name ?? "";
   const industry = (company as { industry?: string } | null)?.industry ?? "";
+  if (activities.some(a => !["scope1","scope2","scope3"].includes(a.scope) || !Number.isFinite(activityToCalculation(a).emissionsTCO2e))) throw new Error("Invalid inventory records.");
   const generatedAt = new Date().toISOString();
   const periodLabel = period ?? "all";
 
@@ -188,4 +183,7 @@ export async function GET(request: NextRequest) {
   }
 
   return attachmentResponse(toCsv(rows), `report-${type}.csv`, "csv");
+  } catch {
+    return NextResponse.json({ error: "Export not generated. Workspace data is unavailable or exceeds the 5,000-row limit." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
 }

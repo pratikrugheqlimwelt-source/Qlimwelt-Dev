@@ -139,6 +139,7 @@ export default function CompliancePage() {
   const [selected, setSelected] = useState<ComplianceFramework | null>(null);
   const [expandedReq, setExpandedReq] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [framework, setFramework] = useState("CSRD");
@@ -225,6 +226,18 @@ export default function CompliancePage() {
       const a = document.createElement("a"); a.href = href; a.download = filename; a.click();
       setTimeout(() => URL.revokeObjectURL(href), 30000);
     } catch { toast({ title: t("compliancePage.workspaceDownloadFailed"), variant: "destructive" }); }
+  };
+
+  const deleteEvidence = async (id: string, name: string) => {
+    if (deleting || !window.confirm(t("compliancePage.workspaceDeleteConfirm", { name }))) return;
+    setDeleting(id);
+    try {
+      const res = await fetch("/api/compliance/evidence", { method: "DELETE", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, confirm: true }) });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok || !result.ok) throw new Error(result.error || t("compliancePage.workspaceDeleteFailed"));
+      toast({ title: t("compliancePage.workspaceDeleteSuccess"), variant: "success" });
+    } catch (error) { toast({ title: t("compliancePage.workspaceDeleteFailed"), description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
+    finally { setDeleting(null); setRevision(n => n + 1); }
   };
 
   if (loading || authLoading) {
@@ -618,6 +631,7 @@ export default function CompliancePage() {
                         <Button size="sm" variant="ghost" onClick={() => downloadEvidence(row.fileUrl, row.name)}>
                           <Download className="mr-1 h-3.5 w-3.5" />{t("compliancePage.download")}
                         </Button>
+                        {row.canDelete && <Button size="sm" variant="ghost" disabled={!!deleting} className="text-destructive" onClick={() => deleteEvidence(row.id, row.name)}>{t("compliancePage.workspaceDelete")}</Button>}
                       </DataTableCell>
                     </DataTableRow>
                   ))}

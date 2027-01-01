@@ -22,6 +22,7 @@ function evidence(row: Row, ctx: ExportAuthContext): ComplianceEvidence {
     fileUrl: `/api/compliance/evidence?download=${encodeURIComponent(row.id)}`,
     verified: "pending",
     uploadedBy: row.uploaded_by === ctx.userId ? "You" : "Workspace member",
+    canDelete: ctx.role === "admin" || (["manager","member"].includes(ctx.role) && row.uploaded_by === ctx.userId),
     uploadDate: row.created_at.slice(0, 10),
   };
 }
@@ -108,4 +109,28 @@ export async function handleComplianceEvidenceGet(request: Request) {
     }
     return NextResponse.json({ source: "workspace", evidence: rows }, { headers: { "Cache-Control": "private, no-store" } });
   } catch { return failure("Evidence library could not be read.", 503); }
+}
+
+/** Explicitly requested deletion of ONE library document, never activity attachments. */
+export async function handleComplianceEvidenceDelete(request: Request) {
+  const auth = await requireCompanyAuth();
+  if (!auth.ok) return auth.response;
+  const ctx = auth.ctx;
+  if (!["admin","manager","member"].includes(ctx.role)) return failure("Your role cannot delete evidence.", 403);
+  const body = await request.json().catch(() => null);
+  if (typeof body?.id !== "string" || !uuid.test(body.id) || body.confirm !== true) return failure("Explicit document deletion confirmation required.", 400);
+  try {
+    const { data, error } = await ctx.supabase.from("evidence_files").select(columns)
+      .eq("company_id", ctx.companyId).is("activity_id", null).eq("id", body.id)
+      .like("storage_path", prefix(ctx.companyId) + "%").maybeSingle();
+    if (error) return failure("Evidence lookup failed.", 503);
+    if (!data || !data.storage_path.startsWith(prefix(ctx.companyId))) return failure("Evidence not found.", 404);
+    if (ctx.role !== "admin" && data.uploaded_by !== ctx.userId) return failure("Only an admin or the uploader may delete this document.", 403);
+    const removal = await ctx.supabase.storage.from("evidence").remove([data.storage_path]);
+    if (removal.error || removal.data?.length !== 1) return failure("Storage deletion was not confirmed; metadata has been retained.", 503);
+    const removed = await ctx.supabase.from("evidence_files").delete().eq("id", body.id)
+      .eq("company_id", ctx.companyId).is("activity_id", null).eq("storage_path", data.storage_path).select("id").maybeSingle();
+    if (removed.error || !removed.data) return failure("File was removed but its metadata could not be reconciled. Contact a workspace administrator.", 503);
+    return NextResponse.json({ ok: true, id: body.id }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch { return failure("Deletion could not be confirmed.", 503); }
 }

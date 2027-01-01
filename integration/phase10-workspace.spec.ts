@@ -2,6 +2,8 @@ import { test, expect, type BrowserContext } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+test.describe.configure({ mode: "serial" });
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -137,4 +139,106 @@ test("member action persists, viewer cannot edit, manager reviews, tenants canno
     expect(read.status()).toBe(200);
     expect(await read.json()).toMatchObject({ available: true, canEdit: false, canReview: false, actions: [{ initiativeId: "ci-plan-a", revision: 2, reviewed: true }] });
   } finally { await Promise.all([member.close(), viewer.close(), manager.close()]); }
+});
+
+
+test("real compliance evidence persistence, role and tenant isolation, PDF and chosen deletion", async ({ browser }) => {
+  const admin = await browser.newContext(), viewer = await browser.newContext(), member = await browser.newContext(), outsider = await browser.newContext();
+  try {
+    await Promise.all([session(admin,"admin"),session(viewer,"viewer"),session(member,"member"),session(outsider,"outsider")]);
+    const source = Buffer.from("invoice,quantity\nQA-2027,45\n");
+    const multipart = { framework: "CSRD", file: { name: "=qa-invoice.csv", mimeType: "text/csv", buffer: source } };
+    expect((await viewer.request.post("/api/compliance/evidence", { multipart })).status()).toBe(403);
+    const uploaded = await admin.request.post("/api/compliance/evidence", { multipart });
+    expect(uploaded.status(), await uploaded.text()).toBe(201);
+    const row = (await uploaded.json()).evidence;
+    expect(row).toMatchObject({ name: "=qa-invoice.csv", framework: "CSRD", verified: "pending", canDelete: true });
+    expect(row.id).toBeTruthy();
+    const listing = await admin.request.get("/api/compliance/evidence");
+    expect(listing.status()).toBe(200);
+    expect((await listing.json()).evidence.some((r: {id:string}) => r.id === row.id)).toBe(true);
+    const download = await viewer.request.get(row.fileUrl);
+    expect(download.status()).toBe(200);
+    expect(await download.body()).toEqual(source);
+    expect((await outsider.request.get(row.fileUrl)).status()).toBe(404);
+    expect((await outsider.request.get("/api/compliance/evidence")).status()).toBe(200);
+    expect((await (await outsider.request.get("/api/compliance/evidence")).json()).evidence).toHaveLength(0);
+    expect((await (await admin.request.get("/api/evidence")).json()).files.some((r:{id:string}) => r.id === row.id)).toBe(false);
+    const csv = await admin.request.get("/api/compliance/evidence?format=csv");
+    expect(csv.status()).toBe(200);
+    expect(await csv.text()).toContain("'=qa-invoice.csv");
+    const dash = await admin.request.get("/api/compliance");
+    expect(dash.status(), await dash.text()).toBe(200);
+    expect(await dash.json()).toMatchObject({ workspace: { companyId: tenantA, activityCount: 1 }, evidence: expect.arrayContaining([expect.objectContaining({ id: row.id })]) });
+    const page = await admin.newPage();
+    await page.goto("/dashboard/compliance");
+    await expect(page.getByText(/All workspace records/)).toBeVisible();
+    await page.getByRole("tab", { name: "Evidence" }).click();
+    await expect(page.getByText("=qa-invoice.csv", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.getByRole("tab", { name: "Evidence" }).click();
+    await expect(page.getByText("=qa-invoice.csv", { exact: true })).toBeVisible();
+    for (const name of ["csrd","esrs","ghg","cdp","investor","audit"]) {
+      const report = await admin.request.post("/api/report/generate",{data:{templateId:name}});
+      expect(report.status(), await report.text()).toBe(200);
+      expect(report.headers()["content-type"]).toContain("application/pdf");
+      const bytes = await report.body();
+      expect(bytes.subarray(0,5).toString()).toBe("%PDF-");
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+    }
+    expect((await viewer.request.delete("/api/compliance/evidence",{data:{id:row.id,confirm:true}})).status()).toBe(403);
+    expect((await member.request.delete("/api/compliance/evidence",{data:{id:row.id,confirm:true}})).status()).toBe(403);
+    expect((await outsider.request.delete("/api/compliance/evidence",{data:{id:row.id,confirm:true}})).status()).toBe(404);
+    expect((await admin.request.delete("/api/compliance/evidence",{data:{id:row.id}})).status()).toBe(400);
+    const removed = await admin.request.delete("/api/compliance/evidence",{data:{id:row.id,confirm:true}});
+    expect(removed.status(), await removed.text()).toBe(200);
+    expect((await admin.request.get(row.fileUrl)).status()).toBe(404);
+    expect((await (await admin.request.get("/api/compliance/evidence")).json()).evidence).toHaveLength(0);
+  } finally { await Promise.all([admin.close(),viewer.close(),member.close(),outsider.close()]); }
+});
+
+test("legacy placeholders return authenticated reference data or an explicit unavailable error", async ({ browser, request }) => {
+  for (const route of ["frameworks","audit-log","regulations","compliance","compliance/evidence"]) expect((await request.get("/api/"+route)).status()).toBe(401);
+  const admin = await browser.newContext(), viewer = await browser.newContext();
+  try {
+    await Promise.all([session(admin,"admin"),session(viewer,"viewer")]);
+    for (const route of ["connect","test-connection","sync"]) {
+      expect((await request.post("/api/"+route,{data:{}})).status()).toBe(401);
+      const res = await admin.request.post("/api/"+route,{data:{connectorId:"sap"}});
+      expect(res.status()).toBe(409);
+      expect(await res.json()).toMatchObject({code:"CONNECTOR_NOT_LIVE"});
+    }
+    const frameworks = await admin.request.get("/api/frameworks");
+    expect(frameworks.status()).toBe(200);
+    expect((await frameworks.json()).frameworks.every((r:{status:string})=>r.status==="not_assessed")).toBe(true);
+    expect(await (await admin.request.get("/api/regulations")).json()).toMatchObject({available:false,regulations:[]});
+    expect((await viewer.request.post("/api/company-api-keys",{data:{name:"denied"}})).status()).toBe(403);
+    expect((await admin.request.post("/api/company-api-keys",{data:{action:"revoke",keyId:"11111111-0000-4000-8000-111111111111"}})).status()).toBe(404);
+  } finally { await Promise.all([admin.close(),viewer.close()]); }
+});
+
+test("exports include all 1010 persisted activities and protect spreadsheet strings", async ({ browser }) => {
+  guard();
+  const service = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+  const rows = Array.from({length:1010},(_,i)=>({
+    id:"ci-paged-"+String(i).padStart(4,"0"), company_id:tenantA, period:"2026-11", facility_id:"ci-a", country:"DE",
+    business_unit_id:"bu-ops", scope:"scope1", category:"Stationary combustion", source:i===0?"=1+1":"QA record",
+    activity_value:1000, emission_factor_value:1, activity_unit:"kWh",
+  }));
+  for(let i=0;i<rows.length;i+=250) ok(await service.from("emission_activities").insert(rows.slice(i,i+250)));
+  const ctx = await browser.newContext();
+  try {
+    await session(ctx,"admin");
+    const act = await ctx.request.get("/api/export/activities?format=json&period=2026-11");
+    expect(act.status(), await act.text()).toBe(200);
+    expect((await act.json()).activities).toHaveLength(1010);
+    const summary = await ctx.request.get("/api/export/summary?format=json&period=2026-11");
+    expect(summary.status(), await summary.text()).toBe(200);
+    expect(await summary.json()).toMatchObject({activityCount:1010,totalTCO2e:1010});
+    const report = await ctx.request.get("/api/export/report?format=json&type=ghg&period=2026-11");
+    expect(report.status(), await report.text()).toBe(200);
+    const csv = await ctx.request.get("/api/export/activities?format=csv&period=2026-11");
+    expect(csv.status()).toBe(200);
+    expect(await csv.text()).toContain("'=1+1");
+  } finally { await ctx.close(); }
 });

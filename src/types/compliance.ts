@@ -38,6 +38,7 @@ export interface ComplianceEvidence {
   verified: EvidenceVerification;
   uploadedBy: string;
   uploadDate: string;
+  canDelete?: boolean;
 }
 
 export interface AuditLogEntry {
