@@ -2,16 +2,15 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase";
-import { isIsolatedPreview } from "@/lib/preview-database";
+import { isIsolatedPreview, QLIMWELT_STAGING_DATABASE } from "@/lib/preview-database";
 import { safeRedirectPath } from "@/lib/auth-redirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 const STAGING_HOST = "qlimwelt-dev-git-feature-phase-11-cloud-staging-qlimwelt.vercel.app";
-const STAGING_DATABASE = "https://yijbhapdgndraxqxeryv.supabase.co";
 function stagingLoginAllowed() {
-  return typeof window !== "undefined" && window.location.hostname === STAGING_HOST
-    && isIsolatedPreview() && process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") === STAGING_DATABASE;
+  return typeof window !== "undefined" && (window.location.hostname === STAGING_HOST || window.location.hostname === process.env.NEXT_PUBLIC_QLIMWELT_NETLIFY_STAGING_HOST)
+    && isIsolatedPreview() && process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") === QLIMWELT_STAGING_DATABASE;
 }
 
 /** An ordinary Supabase sign-in, not an auth bypass. No signup or production use. */

@@ -2,13 +2,13 @@ name: Staging release acceptance (disposable database)
 
 on:
   push:
-    branches: [feature/phase-11-cloud-staging]
+    branches: [feature/phase-11-cloud-staging, feature/phase-19a-netlify-pilot]
 
 permissions:
   contents: read
 
 concurrency:
-  group: phase16-staging-release-acceptance
+  group: phase16-staging-release-acceptance-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node --experimental-vm-modules scripts/test-compliance-storage.mjs
+      - run: node --experimental-vm-modules scripts/test-phase19a-mail-guard.mjs
       - name: Run existing calculation, compliance-adjacent, product and decision regression suites
         shell: bash
         run: |

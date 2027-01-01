@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
+import type { EmissionActivity } from "../src/types/carbon";
 
 const url=process.env.NEXT_PUBLIC_SUPABASE_URL||"";
 const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY||"";
@@ -14,7 +15,7 @@ const pilots=[
  {name:"Phase 18 Synthetic Metalworks",tag:"P18-METAL",area:"3600",employee:"85",qty:[4000,20000,7000],factors:[2.5,0.4,1.5],expected:[10,8,10.5],total:28.5},
  {name:"Phase 18 Synthetic Packaging",tag:"P18-PACK",area:"1850",employee:"42",qty:[8000,100000,3500],factors:[2.5,0.4,2],expected:[20,40,7],total:67},
 ] as const;
-type Pilot=typeof pilots[number];
+type Pilot={name:string;tag:string;area:string;employee:string;qty:readonly number[];factors:readonly number[];expected:readonly number[];total:number};
 function guard(){
  if(process.env.CI!=="true"||process.env.PHASE10_ISOLATED_RUN!=="1"||!["http://127.0.0.1:54321","http://localhost:54321"].includes(url)||!anon||!key)throw new Error("Phase 18 synthetic fixtures are forbidden outside the disposable CI database.");
 }
@@ -152,7 +153,7 @@ async function journey(context:BrowserContext,p:Pilot){
 }
 test("two fresh manufacturing customers onboard, post validated CSV, reconcile Scope 1–3, use QAI, and stay isolated",async({browser} )=>{
  guard();
- test.setTimeout(240_000);
+ test.setTimeout(300_000);
  const a=await browser.newContext(),b=await browser.newContext();
  for(const context of [a,b]){context.setDefaultTimeout(20_000);context.setDefaultNavigationTimeout(30_000);}
  try{
@@ -187,5 +188,79 @@ test("two fresh manufacturing customers onboard, post validated CSV, reconcile S
   }
   expect((await a.request.get("/api/export/summary?format=json&scope2Basis=both")).status()).toBe(400);
   console.log("PASS separate Scope 2 basis: 28.5 location-based and 22.5 market-based; alternatives never added.");
+  await recoveryDrill(browser, b, second);
  }finally{await Promise.allSettled([a.close(),b.close()]);}
 });
+
+/** Application-level reconstruction from actual exports, solely in disposable local CI.
+ * This deliberately does not claim a point-in-time or full database/auth restore. */
+async function recoveryDrill(browser: import("@playwright/test").Browser, sourceContext: BrowserContext, source: Awaited<ReturnType<typeof journey>>) {
+ guard();
+ const ledger = await sourceContext.request.get("/api/export/activities?format=json");
+ expect(ledger.status()).toBe(200);
+ const original = (await ledger.json()).activities as (EmissionActivity & {tCO2e:number})[];
+ expect(original).toHaveLength(3);
+ const sourceFacility = ok(await source.auth.from("facilities").select("name,country,type,floor_area_m2").eq("id",source.facilityId).single()).data;
+ if (!sourceFacility) throw Error("No source facility in synthetic tenant");
+ const attachment = await sourceContext.request.get(source.doc.fileUrl);
+ expect(attachment.status()).toBe(200);
+ const binary = await attachment.body();
+ expect(binary).toEqual(Buffer.from(csv(source.data)));
+ const restored = await browser.newContext();
+ restored.setDefaultTimeout(20_000);
+ restored.setDefaultNavigationTimeout(30_000);
+ try {
+  const p: Pilot = {...pilots[1], name:"Phase 19A Reconstructed Synthetic Packaging", tag:"P19A-RECOVERY"};
+  const {auth,userId,email} = await newIdentity(restored,p);
+  const page = await restored.newPage();
+  await onboard(page,p,email);
+  const membership = ok(await auth.from("company_members").select("company_id").eq("user_id",userId).single()).data;
+  if (!membership) throw Error("No recovery workspace");
+  const companyId = membership.company_id;
+  expect(companyId).not.toBe(source.companyId);
+  await page.goto("/dashboard/resources");
+  await page.getByRole("button",{name:"Add facility",exact:true}).click();
+  await page.locator("#fac-name").fill(sourceFacility.name);
+  await page.locator("#fac-country").fill(sourceFacility.country);
+  await page.locator("#fac-type").fill(sourceFacility.type);
+  await page.locator("#fac-area").fill(String(sourceFacility.floor_area_m2));
+  await page.getByRole("button",{name:"Save",exact:true}).click();
+  await expect(page.getByRole("row").filter({hasText:sourceFacility.name})).toBeVisible();
+  const facility = ok(await auth.from("facilities").select("id").eq("company_id",companyId).eq("name",sourceFacility.name).single()).data;
+  if (!facility) throw Error("No recovered facility");
+  expect(facility.id).not.toBe(source.facilityId);
+  const reconstructed = original.map(a=>({
+   period:a.period,facility_id:facility.id,scope:a.scope,category:a.category,source:a.source,
+   quantity:String(a.activityValue),unit:a.activityUnit,factor_kg_co2e_per_unit:String(a.emissionFactorValue),
+   factor_source:a.emissionFactorSource,factor_year:String(a.emissionFactorYear),method:a.method,
+   estimated:a.isEstimated?"yes":"no",quality_score:String(a.dataQualityScore),uncertainty_pct:String(a.uncertaintyPct),
+  }));
+  const posted = await restored.request.post("/api/data-hub/activities",{data:{confirmed:true,mode:"spreadsheet",rows:reconstructed,fileName:"reconstructed-synthetic.csv"}});
+  expect(posted.status(),await posted.text()).toBe(201);
+  expect(await posted.json()).toMatchObject({count:3});
+  const summary = await restored.request.get("/api/export/summary?format=json");
+  expect(summary.status()).toBe(200);
+  expect(await summary.json()).toMatchObject({companyId,activityCount:3,scope1:20,scope2:40,scope3:7,totalTCO2e:67});
+  const recoveredLedger = await restored.request.get("/api/export/activities?format=json");
+  expect(recoveredLedger.status()).toBe(200);
+  const recovered = (await recoveredLedger.json()).activities as (EmissionActivity & {tCO2e:number})[];
+  expect(recovered).toHaveLength(3);
+  for (const a of original) {
+   const match = recovered.find(r=>r.source===a.source);
+   expect(match).toMatchObject({period:a.period,scope:a.scope,category:a.category,activityValue:a.activityValue,activityUnit:a.activityUnit,emissionFactorSource:a.emissionFactorSource,emissionFactorValue:a.emissionFactorValue,emissionFactorYear:a.emissionFactorYear,method:a.method,facilityId:facility.id,tCO2e:a.tCO2e});
+   expect(match?.id).not.toBe(a.id);
+  }
+  const upload = await restored.request.post("/api/compliance/evidence",{multipart:{framework:"GHG Protocol",file:{name:"recovered-support.csv",mimeType:"text/csv",buffer:binary}}});
+  expect(upload.status(),await upload.text()).toBe(201);
+  const doc=(await upload.json()).evidence;
+  const download=await restored.request.get(doc.fileUrl);
+  expect(download.status()).toBe(200);
+  expect(await download.body()).toEqual(binary);
+  expect((await restored.request.get(source.doc.fileUrl)).status()).toBe(404);
+  expect((await sourceContext.request.get(doc.fileUrl)).status()).toBe(404);
+  const unchanged=await sourceContext.request.get("/api/export/summary?format=json");
+  expect(await unchanged.json()).toMatchObject({companyId:source.companyId,activityCount:3,totalTCO2e:67});
+  expect((await sourceContext.request.get(source.doc.fileUrl)).status()).toBe(200);
+  console.log("PASS Phase 19A application reconstruction: 3 exported rows, 67 tCO2e, byte-identical evidence; source intact and tenants isolated.");
+ }finally{await restored.close();}
+}

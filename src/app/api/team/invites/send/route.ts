@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { isIsolatedPreview } from "@/lib/preview-database";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 const roles = new Set(["admin", "manager", "member", "viewer"]);
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
   }
 
   // Saving the invitation is the primary operation. Delivery is optional and accurately reported.
+  if (isIsolatedPreview()) return NextResponse.json({ ok: true, emailed: false });
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return NextResponse.json({ ok: true, emailed: false });
 
