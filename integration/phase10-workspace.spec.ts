@@ -248,17 +248,19 @@ test("independent review decisions persist, reject stale or forged writes, and s
     expect((await direct.from("evidence_review_events").delete().eq("id",firstId)).error).not.toBeNull();
     const forged=await direct.from("evidence_review_events").insert({company_id:tenantA,evidence_id:id,decision:"verified",note:"Forged timestamp",reviewer_id:query.data[0].reviewer_id,created_at:"2000-01-01T00:00:00Z",previous_review_id:(await reopen.json()).review.id});
     expect(forged.error).not.toBeNull();
-    ok(await direct.auth.signOut());
+    ok(await direct.auth.signOut({scope:"local"}));
     ok(await direct.auth.signInWithPassword({email:emails.member,password}));
     expect((await direct.from("evidence_review_events").insert({company_id:tenantA,evidence_id:id,decision:"verified",note:"Member cannot approve",previous_review_id:(await reopen.json()).review.id})).error).not.toBeNull();
-    ok(await direct.auth.signOut());
+    ok(await direct.auth.signOut({scope:"local"}));
     ok(await direct.auth.signInWithPassword({email:emails.outsider,password}));
     expect(ok(await direct.from("evidence_review_events").select("id").eq("company_id",tenantA)).data).toHaveLength(0);
-    ok(await direct.auth.signOut());
+    ok(await direct.auth.signOut({scope:"local"}));
     const removed=await admin.request.delete("/api/compliance/evidence",{data:{id,confirm:true}});
     expect(removed.status(),await removed.text()).toBe(200);
     expect((await admin.request.get("/api/compliance/evidence?download="+id)).status()).toBe(404);
     expect((await (await viewer.request.get(reviewUrl+"?id="+id)).json()).events).toHaveLength(3);
+    // The direct REST client signs out only its own session; the browser must remain authenticated.
+    expect((await manager.request.get(reviewUrl+"?id="+id)).status()).toBe(200);
     expect((await manager.request.post(reviewUrl,{data:{...payload,previousReviewId:(await reopen.json()).review.id}})).status()).toBe(404);
   } finally {await Promise.all([admin.close(),manager.close(),member.close(),viewer.close(),outsider.close()]);}
 });
