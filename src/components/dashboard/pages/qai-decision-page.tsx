@@ -29,7 +29,8 @@ export function QaiDecisionPage(){
 export function QaiDecisionContent({activities,suppliers,facilities,initiatives,reportingYear,source,sample=false}:QaiInput & {reportingYear:number;source:"workspace"|"local"|"demo";sample?:boolean}){
   const {locale}=useLocale();
   const de=locale==="de", tr=(en:string,dt:string)=>de?dt:en;
-  const [year,setYear]=useState(String(reportingYear));
+  // Live workspaces start at all recorded periods; demo retains its chosen reporting year.
+  const [year,setYear]=useState(source==="demo"?String(reportingYear):"all");
   const [facilityId,setFacilityId]=useState("all");
   const [basis,setBasis]=useState<CarbonBasis>("location_based");
   const [active,setActive]=useState<QaiIntent>("priorities");

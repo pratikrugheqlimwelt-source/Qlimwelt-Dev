@@ -8,7 +8,9 @@ export const runtime = "nodejs";
 const templates: Record<string, string> = {
   csrd: "CSRD", esrs: "ESRS", ghg: "GHG inventory", cdp: "CDP", investor: "Investor ESG", audit: "Audit evidence",
 };
-const safe = (s: string) => s.replace(/[^\x20-\x7e]/g, "?").slice(0, 115);
+// Preserve every glyph supported by the embedded standard font; fall back only for unsupported glyphs.
+const safe = (s: string, supported: ReadonlySet<number>) => Array.from(s.normalize("NFC")).slice(0, 115)
+  .map(char => supported.has(char.codePointAt(0)!) ? char : /\s/u.test(char) ? " " : "?").join("");
 const format = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 3 });
 
 export async function POST(request: Request) {
@@ -27,11 +29,12 @@ export async function POST(request: Request) {
     if (!Number.isFinite(total) || Object.values(scope).some(x => !Number.isFinite(x))) throw new Error("Invalid emissions total.");
     const pdf = await PDFDocument.create();
     const [font, bold] = await Promise.all([pdf.embedFont(StandardFonts.Helvetica), pdf.embedFont(StandardFonts.HelveticaBold)]);
+    const normalGlyphs = new Set(font.getCharacterSet()), boldGlyphs = new Set(bold.getCharacterSet());
     const page = pdf.addPage([595, 842]);
     const ink = rgb(.10, .15, .20), muted = rgb(.35, .42, .48), green = rgb(.25, .57, .22);
     const draw = (text: string, y: number, size = 11, strong = false) => {
       const f = strong ? bold : font;
-      let line = safe(text);
+      let line = safe(text, strong ? boldGlyphs : normalGlyphs);
       while (f.widthOfTextAtSize(line, size) > 500) line = line.slice(0, -1);
       page.drawText(line, { x: 45, y, size, font: f, color: strong ? ink : muted });
     };

@@ -95,6 +95,7 @@ async function journey(context:BrowserContext,p:Pilot){
  expect(await empty.json()).toMatchObject({companyId,companyName:p.name,activityCount:0,totalTCO2e:0});
  console.log(p.tag,"onboarding and empty workspace passed");
  await page.goto("/dashboard/resources");
+ await expect(page.getByRole("combobox",{name:"Reporting year",exact:true})).toHaveValue("all");
  await expect(page.getByRole("heading",{name:"Energy & resource intelligence"})).toBeVisible();
  await page.getByRole("button",{name:"Add facility",exact:true}).click();
  await page.locator("#fac-name").fill(p.tag+" Factory");
@@ -130,7 +131,7 @@ async function journey(context:BrowserContext,p:Pilot){
  console.log(p.tag,"CSV and exports reconciled");
  await page.goto("/dashboard/climate-intelligence");
  await expect(page.getByRole("heading",{name:"QAI Decision Intelligence"})).toBeVisible();
- await page.getByLabel("Period",{exact:true}).selectOption("all");
+ await expect(page.getByLabel("Period",{exact:true})).toHaveValue("all");
  await page.getByRole("button",{name:"What is our recorded footprint?"}).click();
  await expect(page.getByRole("heading",{name:"Recorded carbon footprint"})).toBeVisible();
  await expect(page.getByText(p.total+" tCO₂e",{exact:true}).first()).toBeVisible();

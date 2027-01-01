@@ -51,9 +51,9 @@ const evidence=src("src/lib/compliance/evidence-upload.ts");
 const reviews=src("src/lib/compliance/evidence-reviews.ts");
 const engine=src("src/lib/calculations/engine.ts");
 const live=src("src/lib/compliance/live-readiness.ts");
-const workspace=synthetic({loadComplianceWorkspace:async()=>{if(scenario.readFail)throw Error("read");return {dashboard:{workspace:{containsSampleData:false},evidence:[],overview:{overallCompliance:0,openIssues:3}},activities:[],companyName:"QA workspace"};}});
+const workspace=synthetic({loadComplianceWorkspace:async()=>{if(scenario.readFail)throw Error("read");return {dashboard:{workspace:{containsSampleData:false},evidence:[],overview:{overallCompliance:0,openIssues:3}},activities:[],companyName:"QA workspace — Müller"};}});
 const calls=[];
-const pdf=synthetic({StandardFonts:{Helvetica:"normal",HelveticaBold:"bold"},rgb:()=>null,PDFDocument:{create:async()=>({embedFont:async()=>({widthOfTextAtSize:(s,n)=>s.length*n*.45}),addPage:()=>({drawRectangle(){},drawLine(){},drawText(s){calls.push(s);}}),save:async()=>new TextEncoder().encode("%PDF-test-double")})}});
+const pdf=synthetic({StandardFonts:{Helvetica:"normal",HelveticaBold:"bold"},rgb:()=>null,PDFDocument:{create:async()=>({embedFont:async()=>({getCharacterSet:()=>Array.from({length:95},(_,i)=>i+32).concat([0x2014,0x00fc]),widthOfTextAtSize:(s,n)=>s.length*n*.45}),addPage:()=>({drawRectangle(){},drawLine(){},drawText(s){calls.push(s);}}),save:async()=>new TextEncoder().encode("%PDF-test-double")})}});
 const api=src("src/app/api/compliance/route.ts"), report=src("src/app/api/report/generate/route.ts");
 const linker=spec=>({"next/server":next,"@/lib/export/auth":auth,"@/lib/compliance/evidence-reviews":reviews,"@/lib/calculations/engine":engine,"@/lib/compliance/workspace":workspace,"pdf-lib":pdf}[spec]??(()=>{throw Error("Unknown "+spec)})());
 for(const m of [evidence,live,api,report]){await m.link(linker);await m.evaluate();}
@@ -88,5 +88,5 @@ await check("actual recorded zero emissions earns scope presence only",async()=>
 const post=body=>report.namespace.POST(new Request(base,{method:"POST",body:JSON.stringify(body)}));
 await check("unknown report template rejected",async()=>assert.equal((await post({templateId:"unknown"})).status,400));
 await check("report failure returns no false job",async()=>{scenario.readFail=true;assert.equal((await post({templateId:"csrd"})).status,503);scenario={};});
-await check("all six reports return renderer bytes, correct MIME and no fake queue",async()=>{for(const key of ["csrd","esrs","ghg","cdp","investor","audit"]){const r=await post({templateId:"exp-"+key});assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"application/pdf");assert.equal(await r.text(),"%PDF-test-double");}assert.ok(calls.some(l=>l.includes("Not an audited disclosure")));assert.ok(calls.includes("No records"));});
+await check("all six reports return renderer bytes, correct MIME and no fake queue",async()=>{for(const key of ["csrd","esrs","ghg","cdp","investor","audit"]){const r=await post({templateId:"exp-"+key});assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"application/pdf");assert.equal(await r.text(),"%PDF-test-double");}assert.ok(calls.some(l=>l.includes("Not an audited disclosure")));assert.ok(calls.includes("No records"));assert.ok(calls.includes("QA workspace — Müller"));});
 console.log(tests+" source-level scenarios passed (database/storage/PDF renderer doubles).");
