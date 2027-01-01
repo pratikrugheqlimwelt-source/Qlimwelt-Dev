@@ -1,0 +1,163 @@
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { createServerClient } from "@supabase/ssr";
+import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+
+const url=process.env.NEXT_PUBLIC_SUPABASE_URL||"";
+const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY||"";
+const key=process.env.PHASE10_LOCAL_SERVICE_KEY||"";
+const base="http://127.0.0.1:3000";
+const period="2026-06";
+const password=randomUUID()+"Aa!1";
+const pilots=[
+ {name:"Phase 18 Synthetic Metalworks",tag:"P18-METAL",area:"3600",employee:"85",qty:[4000,20000,7000],factors:[2.5,0.4,1.5],expected:[10,8,10.5],total:28.5},
+ {name:"Phase 18 Synthetic Packaging",tag:"P18-PACK",area:"1850",employee:"42",qty:[8000,100000,3500],factors:[2.5,0.4,2],expected:[20,40,7],total:67},
+] as const;
+type Pilot=typeof pilots[number];
+function guard(){
+ if(process.env.CI!=="true"||process.env.PHASE10_ISOLATED_RUN!=="1"||!["http://127.0.0.1:54321","http://localhost:54321"].includes(url)||!anon||!key)throw new Error("Phase 18 synthetic fixtures are forbidden outside the disposable CI database.");
+}
+function ok<T extends {error:{message:string}|null}>(r:T):T {if(r.error)throw new Error(r.error.message);return r;}
+async function newIdentity(context:BrowserContext,p:Pilot){
+ const service=createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}});
+ const email=p.tag.toLowerCase()+"-"+randomUUID().slice(0,8)+"@example.com";
+ const created=ok(await service.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{full_name:p.tag+" Operator"}}));
+ const user=created.data.user;if(!user)throw Error("No created user");
+ const jar=new Map<string,string>();
+ const auth=createServerClient(url,anon,{cookies:{getAll:()=>Array.from(jar,([name,value])=>({name,value})),setAll:values=>{for(const {name,value} of values){if(value)jar.set(name,value);else jar.delete(name);}}}});
+ expect(ok(await auth.auth.signInWithPassword({email,password})).data.session).not.toBeNull();
+ expect(ok(await auth.auth.getUser()).data.user?.id).toBe(user.id);
+ expect(ok(await auth.from("company_members").select("company_id").eq("user_id",user.id)).data).toHaveLength(0);
+ await context.addCookies(Array.from(jar,([name,value])=>({name,value,url:base,sameSite:"Lax" as const})));
+ return {auth,userId:user.id,email};
+}
+async function choose(page:Page,index:number,option:string){await page.getByRole("combobox").nth(index).click();await page.getByRole("option",{name:option,exact:true}).click();}
+async function onboard(page:Page,p:Pilot,email:string){
+ await page.goto("/onboarding");
+ await expect(page.getByRole("heading",{name:"Personal details"})).toBeVisible();
+ await expect(page.getByLabel("Work email")).toHaveValue(email);
+ await page.getByLabel("Full name").fill(p.tag+" Operator");
+ await page.getByLabel("Job title").fill("Sustainability manager");
+ await page.getByRole("button",{name:"Continue",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Company details"})).toBeVisible();
+ await page.getByLabel("Company name").fill(p.name);
+ await choose(page,0,"Manufacturing");
+ await choose(page,1,"51 to 250 employees");
+ await choose(page,2,"Germany");
+ await page.getByLabel("Number of employees").fill(p.employee);
+ await page.getByLabel("Number of facilities").fill("1");
+ await page.getByRole("button",{name:"Germany",exact:true}).click();
+ await page.getByRole("button",{name:"Continue",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Climate maturity"})).toBeVisible();
+ await choose(page,0,"We are starting now");
+ await page.getByRole("button",{name:"Scope 1",exact:true}).click();
+ await page.getByRole("button",{name:"Scope 2",exact:true}).click();
+ await page.getByRole("button",{name:"Scope 3",exact:true}).click();
+ await page.getByRole("button",{name:"GHG Protocol",exact:true}).click();
+ await page.getByRole("button",{name:"Continue",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Your goals with Qlimwelt"})).toBeVisible();
+ await page.getByRole("button",{name:"Calculate our carbon footprint",exact:true}).click();
+ await page.getByRole("button",{name:"Immediately",exact:true}).click();
+ await page.getByRole("button",{name:"Continue",exact:true}).click();
+ await expect(page.getByRole("heading",{name:"Review and confirm"})).toBeVisible();
+ await page.getByRole("checkbox").check();
+ await page.getByRole("button",{name:"Create my workspace"}).click();
+ await expect(page).toHaveURL(/\/dashboard\/overview/);
+ await expect(page.getByRole("heading",{name:"Business overview"})).toBeVisible();
+}
+const fields=["period","facility_id","scope","category","source","quantity","unit","factor_kg_co2e_per_unit","factor_source","factor_year","method","estimated","quality_score","uncertainty_pct"] as const;
+function rows(p:Pilot,facilityId:string){
+ const categories=["Stationary combustion","Purchased electricity","Purchased goods and services"];
+ const units=["L","kWh","kg"];
+ const methods=["fuel_based","location_based","activity_specific"];
+ return categories.map((category,i)=>Object.fromEntries(fields.map((f,j)=>[f,[period,facilityId,"scope"+(i+1),category,p.tag+"-SOURCE-"+(i+1),String(p.qty[i]),units[i],String(p.factors[i]),"Synthetic benchmark only (not a real factor)", "2026",methods[i],"no","90","5"][j]])));
+}
+function csv(data:ReturnType<typeof rows>){return fields.join(",")+"\n"+data.map(r=>fields.map(f=>r[f]).join(",")).join("\n")+"\n";}
+async function journey(context:BrowserContext,p:Pilot){
+ const {auth,userId,email}=await newIdentity(context,p);
+ const page=await context.newPage();
+ await onboard(page,p,email);
+ const membership=ok(await auth.from("company_members").select("company_id,role").eq("user_id",userId).single()).data;
+ if(!membership)throw Error("No actual company membership");
+ expect(membership.role).toBe("admin");
+ const companyId=membership.company_id;
+ const ready=await context.request.get("/api/workspace-readiness");
+ expect(ready.status(),await ready.text()).toBe(200);
+ expect(await ready.json()).toMatchObject({ready:true,role:"admin"});
+ const empty=await context.request.get("/api/export/summary?format=json");
+ expect(empty.status()).toBe(200);
+ expect(await empty.json()).toMatchObject({companyId,companyName:p.name,activityCount:0,totalTCO2e:0});
+ await page.goto("/dashboard/resources");
+ await expect(page.getByRole("heading",{name:"Energy & resource intelligence"})).toBeVisible();
+ await page.getByRole("button",{name:"Add facility",exact:true}).click();
+ await page.locator("#fac-name").fill(p.tag+" Factory");
+ await page.locator("#fac-country").fill("DE");
+ await page.locator("#fac-type").fill("Manufacturing");
+ await page.locator("#fac-area").fill(p.area);
+ await page.getByRole("button",{name:"Save",exact:true}).click();
+ await expect(page.getByRole("row").filter({hasText:p.tag+" Factory"})).toBeVisible();
+ const site=ok(await auth.from("facilities").select("id,company_id").eq("company_id",companyId).eq("name",p.tag+" Factory").single()).data;
+ if(!site)throw Error("Facility not persisted");
+ const data=rows(p,site.id);
+ await page.goto("/dashboard/data-collection");
+ await expect(page.getByRole("heading",{name:"Data Hub"})).toBeVisible();
+ await page.getByRole("button",{name:/Spreadsheet import/}).click();
+ await page.locator('input[type="file"]').setInputFiles({name:p.tag+"-invalid.csv",mimeType:"text/csv",buffer:Buffer.from(csv([{...data[0],quantity:"invalid"},...data.slice(1)]))});
+ await expect(page.getByText("Validation results",{exact:true})).toBeVisible();
+ await expect(page.getByRole("button",{name:"Post validated batch"})).toBeDisabled();
+ await page.locator('input[type="file"]').setInputFiles({name:p.tag+".csv",mimeType:"text/csv",buffer:Buffer.from(csv(data))});
+ await page.getByLabel(/I reviewed all quantities/).check();
+ await page.getByRole("button",{name:"Post validated batch"}).click();
+ await expect(page.getByText("3 activity records posted to the inventory.",{exact:true})).toBeVisible();
+ const duplicated=await context.request.post("/api/data-hub/activities",{data:{confirmed:true,mode:"spreadsheet",rows:data,fileName:p.tag+".csv"}});
+ expect(duplicated.status(),await duplicated.text()).toBe(409);
+ const exports=await context.request.get("/api/export/summary?format=json");
+ expect(exports.status(),await exports.text()).toBe(200);
+ expect(await exports.json()).toMatchObject({companyId,companyName:p.name,activityCount:3,totalTCO2e:p.total,scope1:p.expected[0],scope2:p.expected[1],scope3:p.expected[2]});
+ const ledger=await context.request.get("/api/export/activities?format=json");
+ expect(ledger.status()).toBe(200);
+ const items=(await ledger.json()).activities as {source:string;tCO2e:number;facilityId:string}[];
+ expect(items).toHaveLength(3);
+ for(let i=0;i<3;i++)expect(items.find(a=>a.source===data[i].source)).toMatchObject({tCO2e:p.expected[i],facilityId:site.id});
+ await page.goto("/dashboard/climate-intelligence");
+ await expect(page.getByRole("heading",{name:"QAI Decision Intelligence"})).toBeVisible();
+ await page.getByLabel("Period",{exact:true}).selectOption("all");
+ await page.getByRole("button",{name:"What is our recorded footprint?"}).click();
+ await expect(page.getByRole("heading",{name:"Recorded carbon footprint"})).toBeVisible();
+ await expect(page.getByText(p.total+" tCO₂e",{exact:true}).first()).toBeVisible();
+ await expect(page.getByText("Loaded workspace records",{exact:true})).toBeVisible();
+ const upload=await context.request.post("/api/compliance/evidence",{multipart:{framework:"GHG Protocol",file:{name:p.tag+"-support.csv",mimeType:"text/csv",buffer:Buffer.from(csv(data))}}});
+ expect(upload.status(),await upload.text()).toBe(201);
+ const doc=(await upload.json()).evidence;
+ expect(doc.verified).toBe("pending");
+ const compliance=await context.request.get("/api/compliance");
+ expect(compliance.status(),await compliance.text()).toBe(200);
+ expect(await compliance.json()).toMatchObject({workspace:{companyId,activityCount:3},evidence:expect.arrayContaining([expect.objectContaining({id:doc.id})])});
+ const report=await context.request.post("/api/report/generate",{data:{templateId:"ghg"}});
+ expect(report.status(),await report.text()).toBe(200);
+ expect((await PDFDocument.load(await report.body())).getPageCount()).toBeGreaterThan(0);
+ console.log("PASS pilot",p.tag,"company",companyId,"scope totals",p.expected.join("/"),"total",p.total,"tCO2e; onboarding + facility + CSV + QAI + evidence + PDF");
+ return {companyId,facilityId:site.id,doc,userId,data,auth,page};
+}
+test("two fresh manufacturing customers onboard, post validated CSV, reconcile Scope 1–3, use QAI, and stay isolated",async({browser} )=>{
+ guard();
+ test.setTimeout(240_000);
+ const a=await browser.newContext(),b=await browser.newContext();
+ try{
+  const first=await journey(a,pilots[0]);
+  const second=await journey(b,pilots[1]);
+  expect(first.companyId).not.toBe(second.companyId);
+  for(const [ctx,own,other] of [[a,first,second],[b,second,first]] as const){
+   const ledger=await ctx.request.get("/api/export/activities?format=json");
+   expect(ledger.status()).toBe(200);
+   expect((await ledger.json()).activities.map((r:{facilityId:string})=>r.facilityId)).toEqual([own.facilityId,own.facilityId,own.facilityId]);
+   expect((await ctx.request.get(other.doc.fileUrl)).status()).toBe(404);
+   const crossed=await ctx.request.post("/api/data-hub/activities",{data:{confirmed:true,mode:"manual",rows:[{...own.data[0],facility_id:other.facilityId,source:"cross-tenant-denied"}]}});
+   expect(crossed.status(),await crossed.text()).toBe(400);
+   expect(ok(await own.auth.from("facilities").select("id").eq("company_id",other.companyId)).data).toHaveLength(0);
+   expect(ok(await own.auth.from("emission_activities").select("id").eq("company_id",other.companyId)).data).toHaveLength(0);
+  }
+  console.log("PASS Phase 18 bilateral tenant isolation: attempted cross-company API writes, evidence downloads and direct RLS reads denied.");
+ }finally{await Promise.all([a.close(),b.close()]);}
+});
