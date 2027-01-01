@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       ["Total recorded emissions (tCO2e)", n ? format(total) : "No records"],
       ["Activity evidence marked verified", String(activities.filter(a => a.evidenceStatus === "verified").length) + " / " + n],
       ["Activity evidence marked uploaded", String(activities.filter(a => a.evidenceStatus === "uploaded").length) + " / " + n],
-      ["Compliance library documents (pending review)", String(dashboard.evidence.length)],
+      ["Documents verified / rejected / pending", dashboard.workspace?.evidenceReviewAvailable ? ["verified","rejected","pending"].map(status=>dashboard.evidence.filter(e=>e.verified===status).length).join(" / ") : "Review unavailable"],
       ["Indicative inventory readiness", n ? dashboard.overview.overallCompliance + "%" : "No records"],
       ["Data gap indicators", String(dashboard.overview.openIssues)],
     ];
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     draw("Recorded emissions = activity quantity x factor x conversion / 1,000.", 253);
     draw("Readiness is a heuristic of scope presence, data quality and evidence flags.", 233);
     draw("Zero totals do not establish zero emissions or full scope coverage.", 213);
-    draw("Evidence status is recorded metadata; library documents are not verified.", 193);
+    draw("Document review is a recorded internal human decision, not assurance.", 193);
     draw("Download the separate evidence CSV index for document-level detail.", 173);
     draw("Review applicability, boundaries, completeness and assurance independently.", 153);
     draw("Confidential | Internal review only", 52, 9);

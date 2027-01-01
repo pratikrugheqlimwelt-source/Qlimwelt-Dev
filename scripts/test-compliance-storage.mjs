@@ -27,6 +27,9 @@ const bucket = {
 const supabase = {
   storage: { from(name) { assert.equal(name,"evidence"); return bucket; } },
   from(table) {
+    if(table==="evidence_review_events") {
+      const q={select(){return q;},eq(){return q;},order(){return q;},async range(){return scenario.reviewMissing?{error:{code:"PGRST205"}}:scenario.reviewFail?{error:{code:"XX000"}}:{data:[]};}};return q;
+    }
     assert.equal(table,"evidence_files");
     let filters = [], pending;
     const q = {
@@ -45,13 +48,14 @@ const auth = synthetic({
 });
 const next = synthetic({NextResponse});
 const evidence=src("src/lib/compliance/evidence-upload.ts");
+const reviews=src("src/lib/compliance/evidence-reviews.ts");
 const engine=src("src/lib/calculations/engine.ts");
 const live=src("src/lib/compliance/live-readiness.ts");
 const workspace=synthetic({loadComplianceWorkspace:async()=>{if(scenario.readFail)throw Error("read");return {dashboard:{workspace:{containsSampleData:false},evidence:[],overview:{overallCompliance:0,openIssues:3}},activities:[],companyName:"QA workspace"};}});
 const calls=[];
 const pdf=synthetic({StandardFonts:{Helvetica:"normal",HelveticaBold:"bold"},rgb:()=>null,PDFDocument:{create:async()=>({embedFont:async()=>({widthOfTextAtSize:(s,n)=>s.length*n*.45}),addPage:()=>({drawRectangle(){},drawLine(){},drawText(s){calls.push(s);}}),save:async()=>new TextEncoder().encode("%PDF-test-double")})}});
 const api=src("src/app/api/compliance/route.ts"), report=src("src/app/api/report/generate/route.ts");
-const linker=spec=>({"next/server":next,"@/lib/export/auth":auth,"@/lib/calculations/engine":engine,"@/lib/compliance/workspace":workspace,"pdf-lib":pdf}[spec]??(()=>{throw Error("Unknown "+spec)})());
+const linker=spec=>({"next/server":next,"@/lib/export/auth":auth,"@/lib/compliance/evidence-reviews":reviews,"@/lib/calculations/engine":engine,"@/lib/compliance/workspace":workspace,"pdf-lib":pdf}[spec]??(()=>{throw Error("Unknown "+spec)})());
 for(const m of [evidence,live,api,report]){await m.link(linker);await m.evaluate();}
 const ns=evidence.namespace;
 const base="https://staging.invalid/api/compliance/evidence";
@@ -72,6 +76,11 @@ await check("reload returns only own compliance metadata",async()=>{let list=(aw
 await check("download returns saved exact bytes",async()=>{let r=await get("?download="+uploaded.id);assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"application/octet-stream");assert.equal((await r.arrayBuffer()).byteLength,5);});
 await check("cross-tenant and malformed download IDs blocked",async()=>{assert.equal((await get("?download="+foreign.id)).status,404);assert.equal((await get("?download=bad")).status,400);});
 await check("CSV formula injection neutralized",async()=>{const csv=await(await get("?format=csv")).text();assert.ok(csv.includes("'=formula.csv"));assert.ok(!csv.includes("foreign"));});
+await check("unconfigured review schema does not fabricate a decision",async()=>{scenario.reviewMissing=true;const json=await(await get()).json();assert.equal(json.reviewAvailable,false);assert.equal(json.evidence[0].verified,"pending");assert.equal(json.evidence[0].canReview,false);scenario={};});
+await check("review read error fails closed",async()=>{scenario.reviewFail=true;assert.equal((await get()).status,503);scenario={};});
+const review=(body)=>reviews.namespace.reviewEvidence(new Request(base+"/reviews",{method:"POST",body:JSON.stringify(body)}));
+await check("member cannot review and own upload cannot be reviewed",async()=>{role="member";assert.equal((await review({id:uploaded.id,decision:"verified",note:"test note",previousReviewId:null})).status,403);role="admin";assert.equal((await review({id:uploaded.id,decision:"verified",note:"test note",previousReviewId:null})).status,403);});
+await check("invalid review note and version rejected",async()=>{assert.equal((await review({id:uploaded.id,decision:"verified",note:"x",previousReviewId:null})).status,400);assert.equal((await review({id:uploaded.id,decision:"verified",note:"valid note"})).status,400);});
 await check("read failure cannot produce fake success",async()=>{scenario.readFail=true;assert.equal((await get()).status,503);assert.equal((await api.namespace.GET(new Request(base))).status,503);scenario={};});
 const seed={overview:{overallCompliance:88,openIssues:12,upcomingDeadlines:3},frameworks:[{requirements:[],completion:88,status:"on_track"}],progressChecklist:[],evidence:[{id:"seed"}],auditLog:[{}],regulations:[{}],exports:[]};
 await check("empty inventory has zero readiness and evidence warning, no demo rows",async()=>{const d=live.namespace.mergeComplianceWithLive(seed,[]);assert.equal(d.overview.overallCompliance,0);assert.equal(d.validation.items[3].status,"warn");assert.equal(d.evidence.length,0);assert.equal(d.auditLog.length,0);assert.equal(d.frameworks[0].status,"not_assessed");});

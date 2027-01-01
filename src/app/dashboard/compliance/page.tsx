@@ -47,6 +47,8 @@ import { cn } from "@/lib/utils";
 import Link from "next/link";
 import type {
   ComplianceDashboardPayload,
+  ComplianceEvidence,
+  EvidenceReviewEvent,
   ComplianceFramework,
   ComplianceRequirement,
   ComplianceStatus,
@@ -141,6 +143,15 @@ export default function CompliancePage() {
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<{ id: string | null; name: string; canReview: boolean; previousReviewId: string | null } | null>(null);
+  const [reviewHistory, setReviewHistory] = useState<EvidenceReviewEvent[]>([]);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewError, setReviewError] = useState("");
+  const [reviewDecision, setReviewDecision] = useState<EvidenceVerification | "">("");
+  const [reviewNote, setReviewNote] = useState("");
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [historyLimit, setHistoryLimit] = useState(25);
+  const reviewLoadGeneration = useRef(0);
   const [dragOver, setDragOver] = useState(false);
   const [framework, setFramework] = useState("CSRD");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -148,6 +159,8 @@ export default function CompliancePage() {
   useEffect(() => {
     const controller = new AbortController();
     setSelected(null);
+    reviewLoadGeneration.current++;
+    setReviewTarget(null);
     setBaseData(null);
     setLoadError("");
     if (authLoading) return;
@@ -238,6 +251,39 @@ export default function CompliancePage() {
       toast({ title: t("compliancePage.workspaceDeleteSuccess"), variant: "success" });
     } catch (error) { toast({ title: t("compliancePage.workspaceDeleteFailed"), description: error instanceof Error ? error.message : undefined, variant: "destructive" }); }
     finally { setDeleting(null); setRevision(n => n + 1); }
+  };
+
+  const openReviewHistory = async (row?: ComplianceEvidence) => {
+    const generation = ++reviewLoadGeneration.current;
+    setReviewTarget({ id: row?.id ?? null, name: row?.name ?? t("compliancePage.reviewHistory"), canReview: !!row?.canReview, previousReviewId: row?.latestReview?.id ?? null });
+    setReviewHistory([]); setReviewDecision(""); setReviewNote(""); setReviewError(""); setHistoryLimit(25); setReviewLoading(true);
+    try {
+      const res = await fetch("/api/compliance/evidence/reviews" + (row ? "?id=" + encodeURIComponent(row.id) : ""), {credentials:"include",cache:"no-store"});
+      const json = await res.json();
+      if (!res.ok || !Array.isArray(json.events)) throw new Error(json.error || t("compliancePage.reviewFailed"));
+      if(generation!==reviewLoadGeneration.current)return;
+      const events = json.events as EvidenceReviewEvent[];
+      setReviewHistory(events);
+      if (row) setReviewTarget(prev => prev?.id === row.id ? {...prev,previousReviewId:events[0]?.id ?? null} : prev);
+    } catch(error) { if(generation===reviewLoadGeneration.current)setReviewError(error instanceof Error ? error.message : t("compliancePage.reviewFailed")); }
+    finally { if(generation===reviewLoadGeneration.current)setReviewLoading(false); }
+  };
+
+  const submitReview = async () => {
+    if(!reviewTarget?.id || !reviewTarget.canReview || !reviewDecision || reviewNote.trim().length<3 || reviewSaving || reviewLoading || !!reviewError)return;
+    setReviewSaving(true);
+    try {
+      const res = await fetch("/api/compliance/evidence/reviews",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:reviewTarget.id,decision:reviewDecision,note:reviewNote,previousReviewId:reviewTarget.previousReviewId})});
+      const json = await res.json().catch(()=>({}));
+      if(!res.ok||!json.ok)throw new Error(json.error||t("compliancePage.reviewFailed"));
+      toast({title:t("compliancePage.reviewSaved"),variant:"success"});
+      setReviewTarget(null);
+      setRevision(n=>n+1);
+    } catch(error) {
+      const message=error instanceof Error?error.message:t("compliancePage.reviewFailed");
+      setReviewError(message);
+      toast({title:t("compliancePage.reviewFailed"),description:message,variant:"destructive"});
+    } finally {setReviewSaving(false);}
   };
 
   if (loading || authLoading) {
@@ -600,6 +646,10 @@ export default function CompliancePage() {
             </Button>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/50 px-3 py-2 text-xs text-muted-foreground">
+            <span>{data.workspace?.evidenceReviewAvailable ? t("compliancePage.reviewDisclaimer") : t("compliancePage.reviewUnavailable")}</span>
+            {data.workspace?.evidenceReviewAvailable && <Button size="sm" variant="outline" onClick={()=>openReviewHistory()}><History className="mr-1 h-3.5 w-3.5"/>{t("compliancePage.reviewHistory")}</Button>}
+          </div>
           {evidence.length === 0 ? (
             <div className="dash-card flex flex-col items-center gap-2 p-10 text-center">
               <FileText className="h-8 w-8 text-muted-foreground/40" />
@@ -626,11 +676,13 @@ export default function CompliancePage() {
                       <DataTableCell className="text-muted-foreground">{row.uploadDate}</DataTableCell>
                       <DataTableCell>
                         <VerificationBadge status={row.verified} t={t} />
+                        {row.latestReview && <p className="mt-1 text-xs text-muted-foreground">{row.latestReview.createdAt.slice(0,10)}</p>}
                       </DataTableCell>
                       <DataTableCell>
                         <Button size="sm" variant="ghost" onClick={() => downloadEvidence(row.fileUrl, row.name)}>
                           <Download className="mr-1 h-3.5 w-3.5" />{t("compliancePage.download")}
                         </Button>
+                        {data.workspace?.evidenceReviewAvailable && <Button size="sm" variant="ghost" onClick={()=>openReviewHistory(row)}>{row.canReview ? t("compliancePage.reviewDocument") : t("compliancePage.reviewHistory")}</Button>}
                         {row.canDelete && <Button size="sm" variant="ghost" disabled={!!deleting} className="text-destructive" onClick={() => deleteEvidence(row.id, row.name)}>{t("compliancePage.workspaceDelete")}</Button>}
                       </DataTableCell>
                     </DataTableRow>
@@ -711,6 +763,40 @@ export default function CompliancePage() {
       </Tabs>
 
       {/* Framework detail panel */}
+      <Sheet open={!!reviewTarget} onOpenChange={open=>{if(!open&&!reviewSaving){reviewLoadGeneration.current++;setReviewTarget(null);}}}>
+        <SheetContent className="overflow-y-auto sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>{reviewTarget?.name}</SheetTitle>
+            <SheetDescription>{t("compliancePage.reviewDisclaimer")}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-5 space-y-4">
+            {reviewTarget?.canReview && <div className="space-y-3 rounded-lg border border-border p-4">
+              <label className="block text-sm font-medium" htmlFor="review-decision">{t("compliancePage.reviewDecision")}</label>
+              <select id="review-decision" value={reviewDecision} onChange={event=>setReviewDecision(event.target.value as EvidenceVerification|"")} disabled={reviewSaving||reviewLoading} className="w-full rounded border border-border bg-background p-2 text-sm">
+                <option value="">{t("compliancePage.reviewSelect")}</option>
+                <option value="verified">{t("compliancePage.verified")}</option>
+                <option value="rejected">{t("compliancePage.rejected")}</option>
+                <option value="pending">{t("compliancePage.reviewReopen")}</option>
+              </select>
+              <label className="block text-sm font-medium" htmlFor="review-note">{t("compliancePage.reviewNote")}</label>
+              <textarea id="review-note" value={reviewNote} onChange={event=>setReviewNote(event.target.value)} maxLength={500} rows={3} disabled={reviewSaving||reviewLoading} className="w-full rounded border border-border bg-background p-2 text-sm"/>
+              <Button disabled={reviewSaving||reviewLoading||!!reviewError||!reviewDecision||reviewNote.trim().length<3} onClick={submitReview}>{reviewSaving?<Loader2 className="mr-2 h-4 w-4 animate-spin"/>:null}{t("compliancePage.reviewRecord")}</Button>
+            </div>}
+            <h3 className="text-sm font-semibold">{t("compliancePage.reviewHistory")}</h3>
+            {reviewLoading && <p className="text-sm text-muted-foreground">{t("compliancePage.reviewLoading")}</p>}
+            {reviewError && <p role="alert" className="rounded border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{reviewError}</p>}
+            {!reviewLoading&&!reviewError&&reviewHistory.length===0&&<p className="text-sm text-muted-foreground">{t("compliancePage.reviewEmpty")}</p>}
+            <div className="space-y-2">
+              {reviewHistory.slice(0,historyLimit).map(item=><div key={item.id} className="space-y-2 rounded-lg border border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium break-all">{item.documentName}</span><VerificationBadge status={item.decision} t={t}/></div>
+                <p className="text-xs text-muted-foreground">{item.reviewer} · {new Date(item.createdAt).toLocaleString()}</p>
+                <p className="whitespace-pre-wrap break-words text-sm">{item.note}</p>
+              </div>)}
+            </div>
+            {reviewHistory.length>historyLimit&&<Button variant="outline" onClick={()=>setHistoryLimit(n=>n+25)}>{t("compliancePage.reviewMore")}</Button>}
+          </div>
+        </SheetContent>
+      </Sheet>
       <Sheet open={!!selected} onOpenChange={(open) => !open && setSelected(null)}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
           {selected && (

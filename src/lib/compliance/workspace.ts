@@ -1,6 +1,7 @@
 import type { ExportAuthContext } from "@/lib/export/auth";
 import { getComplianceDashboardSeed } from "@/data/compliance-data";
 import { mergeComplianceWithLive } from "@/lib/compliance/live-readiness";
+import { listReviewEvents, enrichEvidence } from "@/lib/compliance/evidence-reviews";
 import { listComplianceEvidence } from "@/lib/compliance/evidence-upload";
 import { mapActivity } from "@/services/carbon/mappers";
 import { activityToCalculation } from "@/lib/calculations/engine";
@@ -10,10 +11,11 @@ import { getByPath, interpolate, type Locale } from "@/lib/i18n/types";
 
 export async function loadComplianceWorkspace(ctx: ExportAuthContext, locale: Locale = "en") {
   const { supabase, companyId } = ctx;
-  const [company, settings, evidence] = await Promise.all([
+  const [company, settings, rawEvidence, reviews] = await Promise.all([
     supabase.from("companies").select("name").eq("id", companyId).single(),
     supabase.from("company_settings").select("seeded_at").eq("company_id", companyId).maybeSingle(),
     listComplianceEvidence(ctx),
+    listReviewEvents(ctx),
   ]);
   if (company.error || !company.data || settings.error) throw new Error("Workspace metadata unavailable.");
   const rows: Record<string, unknown>[] = [];
@@ -32,11 +34,12 @@ export async function loadComplianceWorkspace(ctx: ExportAuthContext, locale: Lo
   const dict = locale === "de" ? de : en;
   const t = (key: string, vars?: Record<string, string | number>) => interpolate(getByPath(dict, key) ?? key, vars);
   const dashboard = mergeComplianceWithLive(getComplianceDashboardSeed(locale), activities, t);
-  dashboard.workspace = { companyId, activityCount: activities.length, containsSampleData: Boolean(settings.data?.seeded_at) };
+  dashboard.workspace = { companyId, activityCount: activities.length, containsSampleData: Boolean(settings.data?.seeded_at), evidenceReviewAvailable: reviews.available };
+  const evidence = enrichEvidence(rawEvidence, reviews);
   dashboard.evidence = evidence;
-  dashboard.auditLog = evidence.slice(0, 20).map(r => ({
+  dashboard.auditLog = [...reviews.events.slice(0,20).map(r=>({id:r.id,action:t("compliancePage.reviewAction", { decision: t("compliancePage."+r.decision), document: r.documentName }), user:r.reviewer,timestamp:r.createdAt,relativeLabel:r.createdAt.slice(0,10)})), ...evidence.slice(0, 20).map(r => ({
     id: r.id, action: t("compliancePage.workspaceUploaded") + " " + r.name,
     user: r.uploadedBy, timestamp: r.uploadDate, relativeLabel: r.uploadDate,
-  }));
+  }))].sort((a,b)=>b.timestamp.localeCompare(a.timestamp)).slice(0,20);
   return { dashboard, activities, companyName: String(company.data.name) };
 }

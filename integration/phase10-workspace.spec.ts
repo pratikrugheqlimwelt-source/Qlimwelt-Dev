@@ -197,6 +197,71 @@ test("real compliance evidence persistence, role and tenant isolation, PDF and c
   } finally { await Promise.all([admin.close(),viewer.close(),member.close(),outsider.close()]); }
 });
 
+test("independent review decisions persist, reject stale or forged writes, and survive document deletion", async ({ browser, request }) => {
+  const admin=await browser.newContext(), manager=await browser.newContext(), member=await browser.newContext(), viewer=await browser.newContext(), outsider=await browser.newContext();
+  const reviewUrl="/api/compliance/evidence/reviews";
+  try {
+    await Promise.all([session(admin,"admin"),session(manager,"manager"),session(member,"member"),session(viewer,"viewer"),session(outsider,"outsider")]);
+    const file=await admin.request.post("/api/compliance/evidence",{multipart:{framework:"CSRD",file:{name:"review-fixture.csv",mimeType:"text/csv",buffer:Buffer.from("meter,value\nA,5\n")}}});
+    expect(file.status(),await file.text()).toBe(201);
+    const id=(await file.json()).evidence.id;
+    const payload={id,decision:"verified",note:"QA verified source document",previousReviewId:null};
+    expect((await request.post(reviewUrl,{data:payload})).status()).toBe(401);
+    expect((await member.request.post(reviewUrl,{data:payload})).status()).toBe(403);
+    expect((await viewer.request.post(reviewUrl,{data:payload})).status()).toBe(403);
+    expect((await admin.request.post(reviewUrl,{data:payload})).status()).toBe(403);
+    expect((await outsider.request.post(reviewUrl,{data:payload})).status()).toBe(404);
+    const page=await manager.newPage();
+    await page.goto("/dashboard/compliance");
+    await expect(page.getByText(/All workspace records/)).toBeVisible();
+    await page.getByRole("tab",{name:"Evidence"}).click();
+    await page.getByRole("button",{name:"Review",exact:true}).click();
+    await page.getByLabel("Decision",{exact:true}).selectOption("verified");
+    await page.getByLabel(/Review note/).fill(payload.note);
+    await page.getByRole("button",{name:"Record review"}).click();
+    await expect(page.getByText("Review recorded",{exact:true})).toBeVisible();
+    const list=await manager.request.get("/api/compliance/evidence");
+    expect(list.status(),await list.text()).toBe(200);
+    const first=(await list.json()).evidence.find((r:{id:string})=>r.id===id);
+    expect(first).toMatchObject({verified:"verified",latestReview:{decision:"verified",note:payload.note},canReview:true});
+    const firstId=first.latestReview.id;
+    expect((await manager.request.post(reviewUrl,{data:payload})).status()).toBe(409);
+    const reject=await manager.request.post(reviewUrl,{data:{...payload,decision:"rejected",note:"Correction: incomplete period",previousReviewId:firstId}});
+    expect(reject.status(),await reject.text()).toBe(201);
+    const second=(await reject.json()).review.id;
+    expect((await manager.request.post(reviewUrl,{data:{...payload,previousReviewId:firstId}})).status()).toBe(409);
+    const reopen=await manager.request.post(reviewUrl,{data:{...payload,decision:"pending",note:"Awaiting corrected evidence",previousReviewId:second}});
+    expect(reopen.status(),await reopen.text()).toBe(201);
+    const history=await viewer.request.get(reviewUrl+"?id="+id);
+    expect(history.status()).toBe(200);
+    expect((await history.json()).events.map((r:{decision:string})=>r.decision)).toEqual(["pending","rejected","verified"]);
+    expect((await (await outsider.request.get(reviewUrl+"?id="+id)).json()).events).toHaveLength(0);
+    const csv=await admin.request.get("/api/compliance/evidence?format=csv");
+    expect(await csv.text()).toContain("Awaiting corrected evidence");
+    // Direct PostgREST checks, not just route-level permissions.
+    const direct= createClient(url,anon,{auth:{persistSession:false,autoRefreshToken:false}});
+    ok(await direct.auth.signInWithPassword({email:emails.manager,password}));
+    const query=ok(await direct.from("evidence_review_events").select("id,reviewer_id,decision").eq("company_id",tenantA).eq("evidence_id",id));
+    expect(query.data).toHaveLength(3);
+    expect((await direct.from("evidence_review_events").update({note:"tampered"}).eq("id",firstId)).error).not.toBeNull();
+    expect((await direct.from("evidence_review_events").delete().eq("id",firstId)).error).not.toBeNull();
+    const forged=await direct.from("evidence_review_events").insert({company_id:tenantA,evidence_id:id,decision:"verified",note:"Forged timestamp",reviewer_id:query.data[0].reviewer_id,created_at:"2000-01-01T00:00:00Z",previous_review_id:(await reopen.json()).review.id});
+    expect(forged.error).not.toBeNull();
+    ok(await direct.auth.signOut());
+    ok(await direct.auth.signInWithPassword({email:emails.member,password}));
+    expect((await direct.from("evidence_review_events").insert({company_id:tenantA,evidence_id:id,decision:"verified",note:"Member cannot approve",previous_review_id:(await reopen.json()).review.id})).error).not.toBeNull();
+    ok(await direct.auth.signOut());
+    ok(await direct.auth.signInWithPassword({email:emails.outsider,password}));
+    expect(ok(await direct.from("evidence_review_events").select("id").eq("company_id",tenantA)).data).toHaveLength(0);
+    ok(await direct.auth.signOut());
+    const removed=await admin.request.delete("/api/compliance/evidence",{data:{id,confirm:true}});
+    expect(removed.status(),await removed.text()).toBe(200);
+    expect((await admin.request.get("/api/compliance/evidence?download="+id)).status()).toBe(404);
+    expect((await (await viewer.request.get(reviewUrl+"?id="+id)).json()).events).toHaveLength(3);
+    expect((await manager.request.post(reviewUrl,{data:{...payload,previousReviewId:(await reopen.json()).review.id}})).status()).toBe(404);
+  } finally {await Promise.all([admin.close(),manager.close(),member.close(),viewer.close(),outsider.close()]);}
+});
+
 test("legacy placeholders return authenticated reference data or an explicit unavailable error", async ({ browser, request }) => {
   for (const route of ["frameworks","audit-log","regulations","compliance","compliance/evidence"]) expect((await request.get("/api/"+route)).status()).toBe(401);
   const admin = await browser.newContext(), viewer = await browser.newContext();

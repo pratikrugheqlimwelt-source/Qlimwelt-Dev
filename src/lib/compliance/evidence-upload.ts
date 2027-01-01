@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireCompanyAuth, type ExportAuthContext, toCsv } from "@/lib/export/auth";
+import { listReviewEvents, enrichEvidence } from "@/lib/compliance/evidence-reviews";
 import type { ComplianceEvidence } from "@/types/compliance";
 
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -22,6 +23,7 @@ function evidence(row: Row, ctx: ExportAuthContext): ComplianceEvidence {
     fileUrl: `/api/compliance/evidence?download=${encodeURIComponent(row.id)}`,
     verified: "pending",
     uploadedBy: row.uploaded_by === ctx.userId ? "You" : "Workspace member",
+    canReview: ["admin","manager"].includes(ctx.role) && row.uploaded_by !== ctx.userId,
     canDelete: ctx.role === "admin" || (["manager","member"].includes(ctx.role) && row.uploaded_by === ctx.userId),
     uploadDate: row.created_at.slice(0, 10),
   };
@@ -100,14 +102,15 @@ export async function handleComplianceEvidenceGet(request: Request) {
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
       } });
     }
-    const rows = await listComplianceEvidence(ctx);
+    const [original, reviews] = await Promise.all([listComplianceEvidence(ctx), listReviewEvents(ctx)]);
+    const rows = enrichEvidence(original, reviews);
     if (params.get("format") === "csv") {
-      return new NextResponse(toCsv([["ID", "Document", "Framework", "Uploaded", "Verification"], ...rows.map(r => [r.id, csvSafe(r.name), csvSafe(r.framework), r.uploadDate, r.verified])]), { headers: {
+      return new NextResponse(toCsv([["ID", "Document", "Framework", "Uploaded", "Verification", "Reviewer", "Reviewed at", "Review note"], ...rows.map(r => [r.id, csvSafe(r.name), csvSafe(r.framework), r.uploadDate, reviews.available ? r.verified : "review unavailable", r.latestReview?.reviewer ?? "", r.latestReview?.createdAt ?? "", csvSafe(r.latestReview?.note ?? "")])]), { headers: {
         "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="qlimwelt-evidence-index.csv"',
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
       } });
     }
-    return NextResponse.json({ source: "workspace", evidence: rows }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ source: "workspace", evidence: rows, reviewAvailable: reviews.available }, { headers: { "Cache-Control": "private, no-store" } });
   } catch { return failure("Evidence library could not be read.", 503); }
 }
 
