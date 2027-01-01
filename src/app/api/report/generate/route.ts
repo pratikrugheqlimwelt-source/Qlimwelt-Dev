@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireCompanyAuth } from "@/lib/export/auth";
 import { loadComplianceWorkspace } from "@/lib/compliance/workspace";
-import { sumByScope, sumEmissionsTCO2e } from "@/lib/calculations/engine";
+import { sumByScope, sumEmissionsTCO2e, parseReportScope2Basis, selectReportScope2Basis } from "@/lib/calculations/engine";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 export const runtime = "nodejs";
@@ -17,8 +17,11 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   const key = typeof body?.templateId === "string" ? body.templateId.replace(/^exp-/, "") : "";
   if (!Object.hasOwn(templates, key)) return NextResponse.json({ error: "Unknown report template." }, { status: 400 });
+  const scope2Basis = parseReportScope2Basis(body?.scope2Basis);
+  if (!scope2Basis) return NextResponse.json({ error: "Unsupported Scope 2 reporting basis." }, { status: 400 });
   try {
-    const { dashboard, activities, companyName } = await loadComplianceWorkspace(auth.ctx);
+    const { dashboard, activities: allActivities, companyName } = await loadComplianceWorkspace(auth.ctx);
+    const { selected: activities, excludedScope2ActivityCount } = selectReportScope2Basis(allActivities, scope2Basis);
     const scope = sumByScope(activities);
     const total = sumEmissionsTCO2e(activities);
     if (!Number.isFinite(total) || Object.values(scope).some(x => !Number.isFinite(x))) throw new Error("Invalid emissions total.");
@@ -36,7 +39,7 @@ export async function POST(request: Request) {
     draw("QLIMWELT  /  CLIMATE INTELLIGENCE", 786, 11, true);
     draw(templates[key] + " - draft inventory summary", 748, 21, true);
     draw(companyName, 716, 14, true);
-    draw("All workspace records | Generated " + new Date().toISOString().slice(0, 10), 690);
+    draw("Scope 2: " + scope2Basis + " | Alternative records excluded: " + excludedScope2ActivityCount + " | " + new Date().toISOString().slice(0, 10), 690);
     draw(dashboard.workspace?.containsSampleData ? "Workspace contains previously seeded sample data." : "Source: saved workspace inventory and evidence metadata.", 666);
     draw("Not an audited disclosure, submission or regulatory compliance assessment.", 644, 10, true);
     page.drawLine({ start: { x: 45, y: 625 }, end: { x: 550, y: 625 }, color: green, thickness: 1 });
@@ -61,7 +64,7 @@ export async function POST(request: Request) {
     });
     draw("Method and limitations", 278, 13, true);
     draw("Recorded emissions = activity quantity x factor x conversion / 1,000.", 253);
-    draw("Readiness is a heuristic of scope presence, data quality and evidence flags.", 233);
+    draw("Readiness covers all workspace records, not just the selected Scope 2 basis.", 233);
     draw("Zero totals do not establish zero emissions or full scope coverage.", 213);
     draw("Document review is a recorded internal human decision, not assurance.", 193);
     draw("Download the separate evidence CSV index for document-level detail.", 173);

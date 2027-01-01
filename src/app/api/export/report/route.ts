@@ -6,7 +6,7 @@ import {
 } from "@/lib/export/auth";
 import { readExportRows } from "@/lib/export/rows";
 import { brandedCsvPreamble } from "@/lib/reports/branded-pdf";
-import { activityToCalculation, sumByScope, sumEmissionsTCO2e } from "@/lib/calculations/engine";
+import { activityToCalculation, sumByScope, sumEmissionsTCO2e, parseReportScope2Basis, selectReportScope2Basis } from "@/lib/calculations/engine";
 import { mapActivity, mapFacility, mapInitiative, mapTarget, mapVehicle } from "@/services/carbon/mappers";
 import type { EmissionActivity } from "@/types/carbon";
 
@@ -30,6 +30,8 @@ export async function GET(request: NextRequest) {
   const typeParam = (request.nextUrl.searchParams.get("type") ?? "ghg") as ReportType;
   const type: ReportType = REPORT_TYPES.includes(typeParam) ? typeParam : "ghg";
   const period = request.nextUrl.searchParams.get("period");
+  const scope2Basis = parseReportScope2Basis(request.nextUrl.searchParams.get("scope2Basis"));
+  if (!scope2Basis) return NextResponse.json({ error: "Unsupported Scope 2 reporting basis." }, { status: 400 });
 
   try {
   const [actData, facData, vehData, initData, targetResult, companyResult] = await Promise.all([
@@ -43,16 +45,17 @@ export async function GET(request: NextRequest) {
   if (companyResult.error || !companyResult.data || targetResult.error) throw new Error("Workspace unavailable.");
   const company = companyResult.data, targetRow = targetResult.data;
 
-  const activities = (actData ?? []).map((r) => mapActivity(r as Record<string, unknown>)) as EmissionActivity[];
+  const allActivities = (actData ?? []).map((r) => mapActivity(r as Record<string, unknown>)) as EmissionActivity[];
   const facilities = (facData ?? []).map((r) => mapFacility(r as Record<string, unknown>));
   const vehicles = (vehData ?? []).map((r) => mapVehicle(r as Record<string, unknown>));
   const initiatives = (initData ?? []).map((r) => mapInitiative(r as Record<string, unknown>));
   const target = targetRow ? mapTarget(targetRow as Record<string, unknown>) : null;
+  const { selected: activities, excludedScope2ActivityCount } = selectReportScope2Basis(allActivities, scope2Basis);
   const total = sumEmissionsTCO2e(activities);
   const scopes = sumByScope(activities);
   const companyName = company?.name ?? "";
   const industry = (company as { industry?: string } | null)?.industry ?? "";
-  if (activities.some(a => !["scope1","scope2","scope3"].includes(a.scope) || !Number.isFinite(activityToCalculation(a).emissionsTCO2e))) throw new Error("Invalid inventory records.");
+  if (allActivities.some(a => !["scope1","scope2","scope3"].includes(a.scope) || !Number.isFinite(activityToCalculation(a).emissionsTCO2e))) throw new Error("Invalid inventory records.");
   const generatedAt = new Date().toISOString();
   const periodLabel = period ?? "all";
 
@@ -64,6 +67,7 @@ export async function GET(request: NextRequest) {
     generatedAt,
   });
 
+  cover.push(["Scope 2 basis", scope2Basis], ["Excluded alternative Scope 2 records", excludedScope2ActivityCount]);
   let rows: (string | number)[][] = [];
   let jsonPayload: unknown = {};
 
@@ -176,7 +180,7 @@ export async function GET(request: NextRequest) {
 
   if (format === "json") {
     return attachmentResponse(
-      JSON.stringify(jsonPayload, null, 2),
+      JSON.stringify({ ...(jsonPayload as Record<string, unknown>), scope2Basis, excludedScope2ActivityCount }, null, 2),
       `report-${type}.json`,
       "json"
     );

@@ -34,12 +34,14 @@ async function newIdentity(context:BrowserContext,p:Pilot){
 }
 async function choose(page:Page,index:number,option:string){await page.getByRole("combobox").nth(index).click();await page.getByRole("option",{name:option,exact:true}).click();}
 async function onboard(page:Page,p:Pilot,email:string){
+ console.log("START onboarding",p.tag);
  await page.goto("/onboarding");
  await expect(page.getByRole("heading",{name:"Personal details"})).toBeVisible();
  await expect(page.getByLabel("Work email")).toHaveValue(email);
  await page.getByLabel("Full name").fill(p.tag+" Operator");
  await page.getByLabel("Job title").fill("Sustainability manager");
  await page.getByRole("button",{name:"Continue",exact:true}).click();
+ console.log(p.tag,"personal details submitted");
  await expect(page.getByRole("heading",{name:"Company details"})).toBeVisible();
  await page.getByLabel("Company name").fill(p.name);
  await choose(page,0,"Manufacturing");
@@ -49,6 +51,7 @@ async function onboard(page:Page,p:Pilot,email:string){
  await page.getByLabel("Number of facilities").fill("1");
  await page.getByRole("button",{name:"Germany",exact:true}).click();
  await page.getByRole("button",{name:"Continue",exact:true}).click();
+ console.log(p.tag,"company details submitted");
  await expect(page.getByRole("heading",{name:"Climate maturity"})).toBeVisible();
  await choose(page,0,"We are starting now");
  await page.getByRole("button",{name:"Scope 1",exact:true}).click();
@@ -56,10 +59,12 @@ async function onboard(page:Page,p:Pilot,email:string){
  await page.getByRole("button",{name:"Scope 3",exact:true}).click();
  await page.getByRole("button",{name:"GHG Protocol",exact:true}).click();
  await page.getByRole("button",{name:"Continue",exact:true}).click();
+ console.log(p.tag,"climate maturity submitted");
  await expect(page.getByRole("heading",{name:"Your goals with Qlimwelt"})).toBeVisible();
  await page.getByRole("button",{name:"Calculate our carbon footprint",exact:true}).click();
  await page.getByRole("button",{name:"Immediately",exact:true}).click();
  await page.getByRole("button",{name:"Continue",exact:true}).click();
+ console.log(p.tag,"goals submitted");
  await expect(page.getByRole("heading",{name:"Review and confirm"})).toBeVisible();
  await page.getByRole("checkbox").check();
  await page.getByRole("button",{name:"Create my workspace"}).click();
@@ -88,6 +93,7 @@ async function journey(context:BrowserContext,p:Pilot){
  const empty=await context.request.get("/api/export/summary?format=json");
  expect(empty.status()).toBe(200);
  expect(await empty.json()).toMatchObject({companyId,companyName:p.name,activityCount:0,totalTCO2e:0});
+ console.log(p.tag,"onboarding and empty workspace passed");
  await page.goto("/dashboard/resources");
  await expect(page.getByRole("heading",{name:"Energy & resource intelligence"})).toBeVisible();
  await page.getByRole("button",{name:"Add facility",exact:true}).click();
@@ -100,6 +106,7 @@ async function journey(context:BrowserContext,p:Pilot){
  const site=ok(await auth.from("facilities").select("id,company_id").eq("company_id",companyId).eq("name",p.tag+" Factory").single()).data;
  if(!site)throw Error("Facility not persisted");
  const data=rows(p,site.id);
+ console.log(p.tag,"facility persisted");
  await page.goto("/dashboard/data-collection");
  await expect(page.getByRole("heading",{name:"Data Hub"})).toBeVisible();
  await page.getByRole("button",{name:/Spreadsheet import/}).click();
@@ -120,6 +127,7 @@ async function journey(context:BrowserContext,p:Pilot){
  const items=(await ledger.json()).activities as {source:string;tCO2e:number;facilityId:string}[];
  expect(items).toHaveLength(3);
  for(let i=0;i<3;i++)expect(items.find(a=>a.source===data[i].source)).toMatchObject({tCO2e:p.expected[i],facilityId:site.id});
+ console.log(p.tag,"CSV and exports reconciled");
  await page.goto("/dashboard/climate-intelligence");
  await expect(page.getByRole("heading",{name:"QAI Decision Intelligence"})).toBeVisible();
  await page.getByLabel("Period",{exact:true}).selectOption("all");
@@ -127,6 +135,7 @@ async function journey(context:BrowserContext,p:Pilot){
  await expect(page.getByRole("heading",{name:"Recorded carbon footprint"})).toBeVisible();
  await expect(page.getByText(p.total+" tCO₂e",{exact:true}).first()).toBeVisible();
  await expect(page.getByText("Loaded workspace records",{exact:true})).toBeVisible();
+ console.log(p.tag,"QAI reconciled");
  const upload=await context.request.post("/api/compliance/evidence",{multipart:{framework:"GHG Protocol",file:{name:p.tag+"-support.csv",mimeType:"text/csv",buffer:Buffer.from(csv(data))}}});
  expect(upload.status(),await upload.text()).toBe(201);
  const doc=(await upload.json()).evidence;
@@ -144,6 +153,7 @@ test("two fresh manufacturing customers onboard, post validated CSV, reconcile S
  guard();
  test.setTimeout(240_000);
  const a=await browser.newContext(),b=await browser.newContext();
+ for(const context of [a,b]){context.setDefaultTimeout(20_000);context.setDefaultNavigationTimeout(30_000);}
  try{
   const first=await journey(a,pilots[0]);
   const second=await journey(b,pilots[1]);
@@ -159,5 +169,22 @@ test("two fresh manufacturing customers onboard, post validated CSV, reconcile S
    expect(ok(await own.auth.from("emission_activities").select("id").eq("company_id",other.companyId)).data).toHaveLength(0);
   }
   console.log("PASS Phase 18 bilateral tenant isolation: attempted cross-company API writes, evidence downloads and direct RLS reads denied.");
- }finally{await Promise.all([a.close(),b.close()]);}
+  // Insert an alternative factor for the same electricity source only after base reconciliation.
+  const market={...first.data[1],method:"market_based",factor_kg_co2e_per_unit:"0.1"};
+  const alt=await a.request.post("/api/data-hub/activities",{data:{confirmed:true,mode:"manual",rows:[market]}});
+  expect(alt.status(),await alt.text()).toBe(201);
+  for(const [basis,total,scope2] of [["location_based",28.5,8],["market_based",22.5,2]] as const){
+   const summary=await a.request.get("/api/export/summary?format=json&scope2Basis="+basis);
+   expect(summary.status(),await summary.text()).toBe(200);
+   expect(await summary.json()).toMatchObject({scope2Basis:basis,scope2,totalTCO2e:total,scope1:10,scope3:10.5,activityCount:3,sourceActivityCount:4,excludedScope2ActivityCount:1});
+   const report=await a.request.get("/api/export/report?type=ghg&format=json&scope2Basis="+basis);
+   expect(report.status(),await report.text()).toBe(200);
+   expect(await report.json()).toMatchObject({scope2Basis:basis,total,scopes:{scope1:10,scope2,scope3:10.5},excludedScope2ActivityCount:1});
+   const pdf=await a.request.post("/api/report/generate",{data:{templateId:"ghg",scope2Basis:basis}});
+   expect(pdf.status(),await pdf.text()).toBe(200);
+   expect((await PDFDocument.load(await pdf.body())).getPageCount()).toBeGreaterThan(0);
+  }
+  expect((await a.request.get("/api/export/summary?format=json&scope2Basis=both")).status()).toBe(400);
+  console.log("PASS separate Scope 2 basis: 28.5 location-based and 22.5 market-based; alternatives never added.");
+ }finally{await Promise.allSettled([a.close(),b.close()]);}
 });
