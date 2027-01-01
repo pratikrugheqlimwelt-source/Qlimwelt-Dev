@@ -243,6 +243,7 @@ test("independent review decisions persist, reject stale or forged writes, and s
     ok(await direct.auth.signInWithPassword({email:emails.manager,password}));
     const query=ok(await direct.from("evidence_review_events").select("id,reviewer_id,decision").eq("company_id",tenantA).eq("evidence_id",id));
     expect(query.data).toHaveLength(3);
+    if(!query.data)throw new Error("Missing review rows despite successful database query");
     expect((await direct.from("evidence_review_events").update({note:"tampered"}).eq("id",firstId)).error).not.toBeNull();
     expect((await direct.from("evidence_review_events").delete().eq("id",firstId)).error).not.toBeNull();
     const forged=await direct.from("evidence_review_events").insert({company_id:tenantA,evidence_id:id,decision:"verified",note:"Forged timestamp",reviewer_id:query.data[0].reviewer_id,created_at:"2000-01-01T00:00:00Z",previous_review_id:(await reopen.json()).review.id});
