@@ -1,7 +1,7 @@
 /** Compliance Center domain models */
 
-export type ComplianceStatus = "on_track" | "at_risk" | "critical" | "complete";
-export type RequirementStatus = "complete" | "warning" | "missing" | "in_progress";
+export type ComplianceStatus = "on_track" | "at_risk" | "critical" | "complete" | "not_assessed";
+export type RequirementStatus = "complete" | "warning" | "missing" | "in_progress" | "not_assessed";
 export type EvidenceVerification = "verified" | "pending" | "rejected";
 export type Priority = "high" | "medium" | "low";
 
@@ -89,4 +89,5 @@ export interface ComplianceDashboardPayload {
   };
   exports: ExportTemplate[];
   aiInsight: string;
+  workspace?: { companyId: string; activityCount: number; containsSampleData: boolean; };
 }

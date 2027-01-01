@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  Circle,
   Download,
-  Eye,
   FileText,
   FileUp,
   History,
   Loader2,
-  MoreHorizontal,
   Scale,
   ShieldCheck,
   Sparkles,
@@ -42,17 +41,12 @@ import {
 } from "@/components/ui/sheet";
 import { HelpCorner } from "@/components/ui/tooltip";
 import { useLocale, useT } from "@/components/i18n/locale-provider";
-import { useDashboard } from "@/components/dashboard/providers/dashboard-provider";
+import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { getComplianceDashboardSeed } from "@/data/compliance-data";
-import { mergeComplianceWithLive } from "@/lib/compliance/live-readiness";
-import { buildBrandedReportPdf } from "@/lib/reports/branded-pdf";
-import { activityToCalculation } from "@/lib/calculations/engine";
 import type {
   ComplianceDashboardPayload,
-  ComplianceEvidence,
   ComplianceFramework,
   ComplianceRequirement,
   ComplianceStatus,
@@ -60,7 +54,7 @@ import type {
   RequirementStatus,
 } from "@/types/compliance";
 
-const ACCEPTED_EXT = ".pdf,.xlsx,.xls,.csv";
+const ACCEPTED_EXT = ".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg";
 
 function statusAccent(score: number): "success" | "warning" | "brand" {
   if (score >= 85) return "success";
@@ -81,7 +75,7 @@ function frameworkStatusBadge(status: ComplianceStatus): {
     case "critical":
       return { variant: "destructive", key: "compliancePage.statusCritical" };
     default:
-      return { variant: "secondary", key: "compliancePage.statusOnTrack" };
+      return { variant: "secondary", key: "compliancePage.workspaceNotAssessed" };
   }
 }
 
@@ -92,6 +86,7 @@ function progressIndicatorClass(pct: number) {
 }
 
 function ReqIcon({ status }: { status: RequirementStatus }) {
+  if (status === "not_assessed") return <Circle className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />;
   if (status === "complete") {
     return <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />;
   }
@@ -132,218 +127,107 @@ function ComplianceSkeleton() {
 export default function CompliancePage() {
   const t = useT();
   const { locale } = useLocale();
-  const {
-    filteredActivities,
-    facilities,
-    reductionInitiatives,
-    climateTarget,
-    company,
-    metrics,
-    filters,
-  } = useDashboard();
+  const { company, membership, user, loading: authLoading } = useAuth();
+  const workspaceId = company?.id;
+  const accountId = user?.id;
+  const canUpload = !!membership && ["admin", "manager", "member"].includes(membership.role);
   const [loading, setLoading] = useState(true);
   const [baseData, setBaseData] = useState<ComplianceDashboardPayload | null>(null);
+  const [loadedAccount, setLoadedAccount] = useState<string | undefined>();
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<ComplianceFramework | null>(null);
   const [expandedReq, setExpandedReq] = useState<string | null>(null);
-  const [selectedReg, setSelectedReg] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [aiMessage, setAiMessage] = useState<string | null>(null);
-  const [extraEvidence, setExtraEvidence] = useState<ComplianceEvidence[]>([]);
+  const [framework, setFramework] = useState("CSRD");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    setSelected(null);
+    setBaseData(null);
+    setLoadError("");
+    if (authLoading) return;
+    if (!workspaceId || !accountId) {
+      setLoading(false);
+      setLoadError(t("compliancePage.workspaceSignIn"));
+      return;
+    }
+    setLoading(true);
     (async () => {
-      setLoading(true);
-      // API is still seed-backed; load locale seed so EN/DE content follows the language toggle.
       try {
-        await fetch("/api/compliance", { credentials: "include" });
-      } catch {
-        /* offline / demo fallback */
-      }
-      if (!cancelled) {
-        const seed = getComplianceDashboardSeed(locale);
-        setBaseData(seed);
-        setSelected((prev) => {
-          if (!prev) return prev;
-          return seed.frameworks.find((f) => f.id === prev.id) ?? null;
-        });
-        setLoading(false);
-      }
+        const res = await fetch(`/api/compliance?locale=${locale}`, { credentials: "include", cache: "no-store", signal: controller.signal });
+        if (!res.ok) throw new Error(t("compliancePage.workspaceLoadFailed"));
+        const payload = await res.json() as ComplianceDashboardPayload;
+        if (payload.workspace?.companyId !== workspaceId) throw new Error(t("compliancePage.workspaceLoadFailed"));
+        if (!controller.signal.aborted) { setBaseData(payload); setLoadedAccount(accountId); }
+      } catch (error) {
+        if (!controller.signal.aborted) setLoadError(error instanceof Error ? error.message : t("compliancePage.workspaceLoadFailed"));
+      } finally { if (!controller.signal.aborted) setLoading(false); }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [locale]);
+    return () => controller.abort();
+  }, [workspaceId, accountId, authLoading, locale, revision, t]);
 
-  const data = useMemo(() => {
-    if (!baseData) return null;
-    const merged = mergeComplianceWithLive(baseData, filteredActivities, t);
-    if (!extraEvidence.length) return merged;
-    return { ...merged, evidence: [...extraEvidence, ...merged.evidence] };
-  }, [baseData, filteredActivities, extraEvidence, t]);
-
+  const data = !authLoading && baseData?.workspace?.companyId === workspaceId && loadedAccount === accountId ? baseData : null;
   const evidence = data?.evidence ?? [];
 
-  const queueReport = useCallback(
-    async (templateId?: string, name?: string) => {
-      const reportName = name ?? t("compliancePage.csrdReport");
-      try {
-        await fetch("/api/report/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ templateId: templateId ?? "csrd", name: reportName }),
-        }).catch(() => null);
+  const queueReport = useCallback(async (templateId = "csrd") => {
+    if (reporting) return;
+    setReporting(true);
+    try {
+      const res = await fetch("/api/report/generate", {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",
+        body: JSON.stringify({ templateId }),
+      });
+      if (!res.ok || !res.headers.get("content-type")?.includes("application/pdf")) throw new Error("Report unavailable");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `qlimwelt-${templateId.replace(/^exp-/, "")}-draft.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast({ title: t("compliancePage.workspaceReportReady"), variant: "success" });
+    } catch { toast({ title: t("compliancePage.toastReportFailed"), variant: "destructive" }); }
+    finally { setReporting(false); }
+  }, [reporting, t]);
 
-        const byCat = new Map<string, number>();
-        for (const a of filteredActivities) {
-          byCat.set(a.category, (byCat.get(a.category) ?? 0) + activityToCalculation(a).emissionsTCO2e);
-        }
-        const byFac = new Map<string, { name: string; country: string; tCO2e: number }>();
-        for (const a of filteredActivities) {
-          const f = facilities.find((x) => x.id === a.facilityId);
-          const key = a.facilityId;
-          const cur = byFac.get(key) ?? {
-            name: f?.name ?? a.facilityId,
-            country: f?.country ?? a.country,
-            tCO2e: 0,
-          };
-          cur.tCO2e += activityToCalculation(a).emissionsTCO2e;
-          byFac.set(key, cur);
-        }
-
-        let logoBytes: Uint8Array | null = null;
-        try {
-          const logoRes = await fetch("/logo-mark.png");
-          if (logoRes.ok) logoBytes = new Uint8Array(await logoRes.arrayBuffer());
-        } catch {
-          logoBytes = null;
-        }
-
-        const pdfBytes = await buildBrandedReportPdf(
-          {
-            reportTitle: reportName,
-            companyName: company.name,
-            industry: company.industry,
-            employeeCount: company.employeeCount,
-            revenueEUR: company.revenueEUR,
-            currency: company.currency,
-            periodLabel: filters.period === "all" ? t("shell.fy2024") : filters.period,
-            generatedAt: new Date().toLocaleString(),
-            totalTCO2e: metrics.totalTCO2e,
-            scope1: metrics.scope1,
-            scope2: metrics.scope2,
-            scope3: metrics.scope3,
-            activityCount: filteredActivities.length,
-            verifiedPct: metrics.verifiedPct,
-            estimatedPct: metrics.estimatedPct,
-            carbonCostEUR: metrics.carbonCostExposure,
-            targetName: climateTarget.name,
-            targetYear: climateTarget.targetYear,
-            targetReductionPct: climateTarget.targetReductionPct,
-            baselineTCO2e: climateTarget.baselineEmissionsTCO2e,
-            baselineYear: climateTarget.baselineYear,
-            categories: [...byCat.entries()]
-              .sort((a, b) => b[1] - a[1])
-              .map(([catName, tCO2e]) => ({ name: catName, tCO2e })),
-            initiatives: reductionInitiatives.map((i) => ({
-              name: i.name,
-              status: i.status,
-              reduction: i.annualEmissionReductionTCO2e,
-            })),
-            facilities: [...byFac.values()].sort((a, b) => b.tCO2e - a.tCO2e),
-          },
-          logoBytes
-        );
-
-        const copy = new Uint8Array(pdfBytes);
-        const blob = new Blob([copy.buffer], { type: "application/pdf" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${reportName.replace(/\s+/g, "-").toLowerCase()}-qlimwelt.pdf`;
-        a.click();
-        URL.revokeObjectURL(url);
-
-        toast({
-          title: t("compliancePage.toastReportQueued"),
-          description: t("compliancePage.toastReportQueuedDesc"),
-          variant: "success",
-        });
-      } catch {
-        toast({
-          title: t("compliancePage.toastReportFailed"),
-          variant: "destructive",
-        });
+  const uploadFiles = useCallback(async (files: FileList | File[]) => {
+    if (uploading || !canUpload) return;
+    const list = Array.from(files);
+    if (!list.length) return;
+    setUploading(true);
+    let saved = 0;
+    try {
+      for (const file of list) {
+        if (file.size > 4 * 1024 * 1024) throw new Error(t("compliancePage.workspaceFileLimit"));
+        const form = new FormData();
+        form.append("file", file);
+        form.append("framework", framework);
+        const res = await fetch("/api/compliance/evidence", { method: "POST", credentials: "include", body: form });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.evidence?.id) throw new Error(json.error || t("compliancePage.toastUploadFailed"));
+        saved++;
       }
-    },
-    [
-      t,
-      filteredActivities,
-      facilities,
-      reductionInitiatives,
-      climateTarget,
-      company,
-      metrics,
-      filters.period,
-    ]
-  );
+      toast({ title: t("compliancePage.toastUploadOk"), description: t("compliancePage.toastUploadOkDesc", { count: String(saved) }), variant: "success" });
+    } catch (error) {
+      toast({ title: t("compliancePage.toastUploadFailed"), description: `${saved}/${list.length}. ${error instanceof Error ? error.message : ""}`, variant: "destructive" });
+    } finally { setUploading(false); setRevision(n => n + 1); }
+  }, [canUpload, framework, uploading, t]);
 
-  const uploadFiles = useCallback(
-    async (files: FileList | File[]) => {
-      const list = Array.from(files);
-      if (!list.length) return;
-      setUploading(true);
-      try {
-        for (const file of list) {
-          const form = new FormData();
-          form.append("file", file);
-          form.append("framework", "CSRD");
-          const res = await fetch("/api/compliance/evidence", {
-            method: "POST",
-            credentials: "include",
-            body: form,
-          });
-          const json = await res.json();
-          if (!res.ok) throw new Error(json.error || "upload failed");
-          const created = json.evidence as ComplianceEvidence;
-          setExtraEvidence((prev) => [created, ...prev]);
-        }
-        toast({
-          title: t("compliancePage.toastUploadOk"),
-          description: t("compliancePage.toastUploadOkDesc", { count: String(list.length) }),
-          variant: "success",
-        });
-      } catch (e) {
-        toast({
-          title: t("compliancePage.toastUploadFailed"),
-          description: e instanceof Error ? e.message : undefined,
-          variant: "destructive",
-        });
-      } finally {
-        setUploading(false);
-      }
-    },
-    [t]
-  );
-
-  const askAi = (mode: "ask" | "explain" | "fix") => {
-    const insight = data?.aiInsight ?? getComplianceDashboardSeed(locale).aiInsight;
-    if (mode === "ask") {
-      setAiMessage(insight);
-      toast({ title: t("compliancePage.toastAiReady"), variant: "success" });
-      return;
-    }
-    if (mode === "explain") {
-      setAiMessage(t("compliancePage.aiExplainBody"));
-      return;
-    }
-    setAiMessage(t("compliancePage.aiFixBody"));
+  const downloadEvidence = async (url: string, filename: string) => {
+    try {
+      const res = await fetch(url, { credentials: "include", cache: "no-store" });
+      if (!res.ok) throw new Error("Download failed");
+      const href = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a"); a.href = href; a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+    } catch { toast({ title: t("compliancePage.workspaceDownloadFailed"), variant: "destructive" }); }
   };
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className="space-y-4">
         <PageHeader
@@ -366,9 +250,9 @@ export default function CompliancePage() {
         <div className="dash-card flex flex-col items-center justify-center gap-3 p-12 text-center">
           <ShieldCheck className="h-10 w-10 text-muted-foreground/50" />
           <h3 className="text-lg font-semibold">{t("compliancePage.emptyTitle")}</h3>
-          <p className="max-w-md text-sm text-muted-foreground">{t("compliancePage.emptyBody")}</p>
-          <Button onClick={() => setBaseData(getComplianceDashboardSeed(locale))}>
-            {t("compliancePage.loadDemo")}
+          <p className="max-w-md text-sm text-muted-foreground">{loadError || t("compliancePage.workspaceLoadFailed")}</p>
+          <Button onClick={() => setRevision(n => n + 1)}>
+            {t("compliancePage.workspaceRetry")}
           </Button>
         </div>
       </div>
@@ -401,17 +285,12 @@ export default function CompliancePage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => {
-                toast({
-                  title: t("compliancePage.toastEvidenceExport"),
-                  description: t("compliancePage.toastEvidenceExportDesc"),
-                });
-              }}
+              onClick={() => downloadEvidence("/api/compliance/evidence?format=csv", "qlimwelt-evidence-index.csv")}
             >
               <Download className="mr-1.5 h-3.5 w-3.5" />
               {t("compliancePage.exportEvidence")}
             </Button>
-            <Button size="sm" onClick={() => queueReport("csrd", t("compliancePage.csrdReport"))}>
+            <Button size="sm" disabled={reporting} onClick={() => queueReport("csrd")}>
               <FileText className="mr-1.5 h-3.5 w-3.5" />
               {t("compliancePage.generateReport")}
             </Button>
@@ -419,9 +298,13 @@ export default function CompliancePage() {
         }
       />
 
+      <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
+        {t("compliancePage.workspaceNotice", { count: data.workspace?.activityCount ?? 0 })}
+        {data.workspace?.containsSampleData && <p className="mt-1 font-medium text-amber-700">{t("compliancePage.workspaceSample")}</p>}
+      </div>
       {/* Readiness hero — Targets-style summary */}
       <div className="dash-card relative overflow-hidden">
-        <HelpCorner content={t("compliancePage.readinessHeroHelp")} />
+        <HelpCorner content={t("compliancePage.overallTip")} />
         <div className="border-b border-border/40 bg-gradient-to-r from-brand/5 to-transparent p-6 pr-12">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-start gap-4">
@@ -516,11 +399,11 @@ export default function CompliancePage() {
             />
             <MetricCard
               label={t("compliancePage.upcomingDeadlines")}
-              value={String(ov.upcomingDeadlines)}
+              value="—"
               sub={t("compliancePage.upcomingDeadlinesSub")}
               icon={FileText}
               accent="indigo"
-              progress={Math.max(10, 100 - ov.upcomingDeadlines * 20)}
+              
               size="compact"
               tooltip={t("compliancePage.upcomingDeadlinesTip")}
             />
@@ -564,7 +447,7 @@ export default function CompliancePage() {
 
             <ChartCard
               title={t("compliancePage.aiAdvisor")}
-              tip={t("compliancePage.aiDesc")}
+              tip={t("compliancePage.aiAdvisorSub")}
               description={t("compliancePage.aiAdvisorSub")}
               icon={Sparkles}
               accent="teal"
@@ -575,19 +458,7 @@ export default function CompliancePage() {
                 role="status"
                 aria-live="polite"
               >
-                {aiMessage ?? data.aiInsight}
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => askAi("ask")}>
-                  <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                  {t("compliancePage.askAi")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => askAi("explain")}>
-                  {t("compliancePage.explainRequirement")}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => askAi("fix")}>
-                  {t("compliancePage.suggestFix")}
-                </Button>
+                {data.aiInsight}
               </div>
             </ChartCard>
           </div>
@@ -622,13 +493,9 @@ export default function CompliancePage() {
                   <div className="mt-4">
                     <div className="mb-1.5 flex justify-between text-xs">
                       <span className="text-muted-foreground">{t("compliancePage.completion")}</span>
-                      <span className="dash-num font-medium">{fw.completion}%</span>
+                      <span className="dash-num font-medium">—</span>
                     </div>
-                    <Progress
-                      value={fw.completion}
-                      className="h-1.5"
-                      indicatorClassName={progressIndicatorClass(fw.completion)}
-                    />
+
                     <p className="mt-2 text-[11px] text-muted-foreground">
                       {t("compliancePage.lastUpdated")}
                       {": "}
@@ -674,24 +541,31 @@ export default function CompliancePage() {
             )}
             onDragOver={(e) => {
               e.preventDefault();
-              setDragOver(true);
+              if (canUpload) setDragOver(true);
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
               e.preventDefault();
               setDragOver(false);
-              if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
+              if (canUpload && e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
             }}
           >
             <Upload className="h-7 w-7 text-muted-foreground" />
             <p className="text-sm font-medium">{t("compliancePage.dropTitle")}</p>
-            <p className="max-w-lg text-xs text-muted-foreground">{t("compliancePage.dropHint")}</p>
+            <p className="max-w-lg text-xs text-muted-foreground">{canUpload ? t("compliancePage.workspaceFileLimit") : t("compliancePage.workspaceReadOnly")}</p>
+            <label className="text-xs text-muted-foreground">
+              {t("compliancePage.colFramework")}{" "}
+              <select className="rounded border border-border bg-background px-2 py-1" value={framework} onChange={e => setFramework(e.target.value)} disabled={!canUpload || uploading}>
+                {["CSRD","ESRS","GHG Protocol","CDP","ISSB","General"].map(f => <option key={f}>{f}</option>)}
+              </select>
+            </label>
             <input
               ref={fileInputRef}
               type="file"
               className="sr-only"
               accept={ACCEPTED_EXT}
               multiple
+              disabled={!canUpload || uploading}
               onChange={(e) => {
                 if (e.target.files?.length) void uploadFiles(e.target.files);
                 e.target.value = "";
@@ -701,7 +575,7 @@ export default function CompliancePage() {
               size="sm"
               variant="outline"
               className="mt-1"
-              disabled={uploading}
+              disabled={uploading || !canUpload}
               onClick={() => fileInputRef.current?.click()}
             >
               {uploading ? (
@@ -741,30 +615,9 @@ export default function CompliancePage() {
                         <VerificationBadge status={row.verified} t={t} />
                       </DataTableCell>
                       <DataTableCell>
-                        <div className="flex gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 w-8 p-0"
-                            aria-label={t("compliancePage.preview")}
-                            onClick={() =>
-                              toast({ title: t("compliancePage.toastPreview"), description: row.name })
-                            }
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 w-8 p-0"
-                            aria-label={t("compliancePage.more")}
-                            onClick={() =>
-                              toast({ title: t("compliancePage.toastActions"), description: row.name })
-                            }
-                          >
-                            <MoreHorizontal className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
+                        <Button size="sm" variant="ghost" onClick={() => downloadEvidence(row.fileUrl, row.name)}>
+                          <Download className="mr-1 h-3.5 w-3.5" />{t("compliancePage.download")}
+                        </Button>
                       </DataTableCell>
                     </DataTableRow>
                   ))}
@@ -776,7 +629,7 @@ export default function CompliancePage() {
           <div className="grid gap-4 lg:grid-cols-2">
             <ChartCard
               title={t("compliancePage.auditTrail")}
-              tip={t("compliancePage.auditTrailDesc")}
+              tip={t("compliancePage.workspaceUploadHistory")}
               icon={History}
               accent="slate"
               expandable={false}
@@ -803,48 +656,12 @@ export default function CompliancePage() {
 
             <ChartCard
               title={t("compliancePage.regulatoryUpdates")}
-              tip={t("compliancePage.regulatoryDesc")}
+              tip={t("compliancePage.workspaceNoRegulations")}
               icon={FileText}
               accent="amber"
               expandable={false}
             >
-              <div className="space-y-3">
-                {data.regulations.map((reg) => (
-                  <div key={reg.id} className="rounded-xl border border-border/50 p-3">
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                      {reg.publishedAt}
-                    </p>
-                    <h3 className="mt-1 text-sm font-semibold tracking-tight">{reg.title}</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{reg.description}</p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSelectedReg(reg.id === selectedReg ? null : reg.id);
-                        }}
-                      >
-                        {t("compliancePage.readSummary")}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() =>
-                          toast({
-                            title: reg.title,
-                            description: t("compliancePage.toastDetailsSoon"),
-                          })
-                        }
-                      >
-                        {t("compliancePage.viewDetails")}
-                      </Button>
-                    </div>
-                    {selectedReg === reg.id && (
-                      <p className="mt-3 rounded-lg bg-muted/40 p-3 text-xs leading-relaxed">{reg.summary}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
+              <p className="text-sm text-muted-foreground">{t("compliancePage.workspaceNoRegulations")}</p>
             </ChartCard>
           </div>
         </TabsContent>
@@ -868,30 +685,9 @@ export default function CompliancePage() {
                 </div>
                 <h3 className="mt-3 text-lg font-semibold tracking-tight">{exp.name}</h3>
                 <p className="mt-1 flex-1 text-xs leading-relaxed text-muted-foreground">{exp.description}</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => queueReport(exp.id, exp.name)}>
-                    {t("compliancePage.generate")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => toast({ title: t("compliancePage.toastPreview"), description: exp.name })}
-                  >
-                    <Eye className="mr-1.5 h-3.5 w-3.5" />
-                    {t("compliancePage.preview")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      toast({
-                        title: t("compliancePage.toastDownloadQueued"),
-                        description: exp.name,
-                      })
-                    }
-                  >
-                    <Download className="mr-1.5 h-3.5 w-3.5" />
-                    {t("compliancePage.download")}
+                <div className="mt-4">
+                  <Button size="sm" disabled={reporting} onClick={() => queueReport(exp.id)}>
+                    <Download className="mr-1.5 h-3.5 w-3.5" />{t("compliancePage.workspaceGenerateDownload")}
                   </Button>
                 </div>
               </div>
@@ -915,13 +711,9 @@ export default function CompliancePage() {
                     <Badge variant={frameworkStatusBadge(selected.status).variant}>
                       {t(frameworkStatusBadge(selected.status).key)}
                     </Badge>
-                    <span className="dash-num text-sm font-medium">{selected.completion}%</span>
+                    <span className="dash-num text-sm font-medium">—</span>
                   </div>
-                  <Progress
-                    value={selected.completion}
-                    className="h-2"
-                    indicatorClassName={progressIndicatorClass(selected.completion)}
-                  />
+
                   <p className="mt-2 text-xs text-muted-foreground">
                     {t("compliancePage.lastUpdated")}
                     {": "}
@@ -929,7 +721,7 @@ export default function CompliancePage() {
                   </p>
                 </div>
 
-                <DetailBlock title={t("compliancePage.overview")}>{selected.overview}</DetailBlock>
+                <DetailBlock title={t("compliancePage.overview")}>{selected.description}</DetailBlock>
 
                 <div>
                   <h4 className="text-sm font-semibold">{t("compliancePage.requirementsChecklist")}</h4>
@@ -949,35 +741,10 @@ export default function CompliancePage() {
                 </div>
 
                 <DetailBlock title={t("compliancePage.currentStatus")}>
-                  {`${t("compliancePage.completion")}: ${selected.completion}% · ${t(frameworkStatusBadge(selected.status).key)}`}
+                  {t("compliancePage.workspaceNotAssessed")}
                 </DetailBlock>
 
-                <div>
-                  <h4 className="text-sm font-semibold">{t("compliancePage.missingData")}</h4>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                    {selected.missingData.map((m) => (
-                      <li key={m}>{m}</li>
-                    ))}
-                  </ul>
-                </div>
 
-                <div>
-                  <h4 className="text-sm font-semibold">{t("compliancePage.recommendedActions")}</h4>
-                  <ul className="mt-2 space-y-2">
-                    {selected.recommendedActions.map((a) => (
-                      <li key={a} className="rounded-lg bg-muted/40 p-3 text-sm">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600">
-                          {t("compliancePage.priorityHigh")}
-                        </span>
-                        <p className="mt-1">{a}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <DetailBlock title={t("compliancePage.estimatedTime")}>
-                  {selected.estimatedTimeToComplete}
-                </DetailBlock>
               </div>
             </>
           )}
