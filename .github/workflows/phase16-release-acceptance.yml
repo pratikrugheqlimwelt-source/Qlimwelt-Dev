@@ -2,7 +2,7 @@ name: Staging release acceptance (disposable database)
 
 on:
   push:
-    branches: [feature/phase-11-cloud-staging, feature/phase-19a-netlify-pilot, feature/phase-20-release-preparation]
+    branches: [feature/phase-11-cloud-staging, feature/phase-19a-netlify-pilot, feature/phase-20-release-preparation, feature/phase-21-pilot-acceptance]
 
 permissions:
   contents: read
