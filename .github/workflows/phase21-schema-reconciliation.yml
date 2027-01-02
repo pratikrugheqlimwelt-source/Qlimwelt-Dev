@@ -36,6 +36,7 @@ jobs:
           test "$count" = 16
           echo "Migration count: $count"
           docker exec -i "$db" psql -X -At -F '|' -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase21_schema_fingerprint.sql
+          docker exec -i "$db" psql -X -At -F '|' -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase21_function_fingerprint.sql
           docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase10_workspace_rls.sql
       - name: Stop disposable database
         if: always()
