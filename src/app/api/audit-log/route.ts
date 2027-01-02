@@ -1,7 +1,13 @@
 import { NextResponse } from "next/server";
-import { complianceDashboardSeed } from "@/data/compliance-data";
-
-/** Compliance audit trail (placeholder). */
-export async function GET() {
-  return NextResponse.json({ auditLog: complianceDashboardSeed.auditLog });
+import { requireCompanyAuth } from "@/lib/export/auth";
+import { loadComplianceWorkspace } from "@/lib/compliance/workspace";
+export const dynamic = "force-dynamic";
+export async function GET(request: Request) {
+  const auth = await requireCompanyAuth();
+  if (!auth.ok) return auth.response;
+  try {
+    const locale = new URL(request.url).searchParams.get("locale") === "de" ? "de" : "en";
+    const { dashboard } = await loadComplianceWorkspace(auth.ctx, locale);
+    return NextResponse.json({ auditLog: dashboard.auditLog, source: "workspace" }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch { return NextResponse.json({ error: "Workspace data could not be read." }, { status: 503 }); }
 }

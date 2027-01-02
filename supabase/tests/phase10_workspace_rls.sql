@@ -55,5 +55,81 @@ end $$;
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000004',true);
 insert into public.company_settings(company_id) values ('a2000000-0000-4000-8000-000000000001');
 reset role;
-select 'PASS: role and tenant fixture checks' as phase10_result;
+
+-- Additional launch gate: exercise exposed privileged RPC boundaries in
+-- disposable PostgreSQL. This fixture does not use hosted identities or data.
+do $phase21$
+declare sig text;
+begin
+  foreach sig in array array[
+    'public.accept_team_invite()', 'public.complete_onboarding(jsonb)',
+    'public.can_edit_decision_actions(uuid)', 'public.can_edit_workspace_inventory(uuid)',
+    'public.is_company_admin(uuid)', 'public.is_company_member(uuid)'
+  ] loop
+    if has_function_privilege('anon', sig, 'EXECUTE') then
+      raise exception 'Anonymous role may execute privileged RPC: %', sig;
+    end if;
+    if not has_function_privilege('authenticated', sig, 'EXECUTE') then
+      raise exception 'Authenticated role cannot execute required RPC: %', sig;
+    end if;
+  end loop;
+  if has_schema_privilege('anon', 'public', 'CREATE') or
+     has_schema_privilege('authenticated', 'public', 'CREATE') then
+    raise exception 'Untrusted API role can create objects in public schema';
+  end if;
+end $phase21$;
+
+insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
+ ('a1000000-0000-4000-8000-000000000005','phase21-rpc-outsider@example.invalid',now(),'{}'),
+ ('a1000000-0000-4000-8000-000000000006','phase21-rpc-invitee@example.invalid',now(),'{}');
+insert into public.team_invites(company_id,email,role,invited_by)
+values ('a2000000-0000-4000-8000-000000000002',
+        'phase21-rpc-invitee@example.invalid','viewer',
+        'a1000000-0000-4000-8000-000000000004');
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000005',true);
+select set_config('request.jwt.claims','{"sub":"a1000000-0000-4000-8000-000000000005","email":"phase21-rpc-outsider@example.invalid","role":"authenticated"}',true);
+do $phase21$
+begin
+  if public.is_company_member('a2000000-0000-4000-8000-000000000002') or
+     public.is_company_admin('a2000000-0000-4000-8000-000000000002') or
+     public.can_edit_workspace_inventory('a2000000-0000-4000-8000-000000000002') or
+     public.can_edit_decision_actions('a2000000-0000-4000-8000-000000000002') then
+    raise exception 'Unrelated identity gained tenant privileges';
+  end if;
+  if exists(select 1 from public.list_company_invites('a2000000-0000-4000-8000-000000000002')) then
+    raise exception 'Unrelated identity can list invitations';
+  end if;
+  if (public.accept_team_invite()->>'accepted')::boolean is distinct from false then
+    raise exception 'Unrelated identity accepted an invitation';
+  end if;
+end $phase21$;
+
+select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000006',true);
+select set_config('request.jwt.claims','{"sub":"a1000000-0000-4000-8000-000000000006","email":"phase21-rpc-invitee@example.invalid","role":"authenticated"}',true);
+do $phase21$
+declare result jsonb;
+begin
+  if (select count(*) from public.list_company_invites('a2000000-0000-4000-8000-000000000002')) <> 1 then
+    raise exception 'Invitee cannot see its own invitation';
+  end if;
+  result := public.accept_team_invite();
+  if (result->>'accepted')::boolean is distinct from true or result->>'role' <> 'viewer' then
+    raise exception 'Verified invitee could not accept its viewer invitation';
+  end if;
+  if not public.is_company_member('a2000000-0000-4000-8000-000000000002') or
+     public.is_company_member('a2000000-0000-4000-8000-000000000001') or
+     public.is_company_admin('a2000000-0000-4000-8000-000000000002') or
+     public.can_edit_workspace_inventory('a2000000-0000-4000-8000-000000000002') or
+     public.can_edit_decision_actions('a2000000-0000-4000-8000-000000000002') then
+    raise exception 'Viewer invitation granted incorrect tenant or write privileges';
+  end if;
+  if (public.accept_team_invite()->>'accepted')::boolean is distinct from false then
+    raise exception 'Previously accepted invitation was accepted again';
+  end if;
+end $phase21$;
+
+reset role;
+select 'PASS: role, tenant and privileged RPC fixture checks' as phase10_result;
 rollback;

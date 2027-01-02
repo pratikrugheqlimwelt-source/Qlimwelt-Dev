@@ -29,7 +29,8 @@ export function QaiDecisionPage(){
 export function QaiDecisionContent({activities,suppliers,facilities,initiatives,reportingYear,source,sample=false}:QaiInput & {reportingYear:number;source:"workspace"|"local"|"demo";sample?:boolean}){
   const {locale}=useLocale();
   const de=locale==="de", tr=(en:string,dt:string)=>de?dt:en;
-  const [year,setYear]=useState(String(reportingYear));
+  // Live workspaces start at all recorded periods; demo retains its chosen reporting year.
+  const [year,setYear]=useState(source==="demo"?String(reportingYear):"all");
   const [facilityId,setFacilityId]=useState("all");
   const [basis,setBasis]=useState<CarbonBasis>("location_based");
   const [active,setActive]=useState<QaiIntent>("priorities");
@@ -54,9 +55,9 @@ export function QaiDecisionContent({activities,suppliers,facilities,initiatives,
     <div className={panel}>
       <div className="flex items-center gap-2 text-sm font-semibold text-white"><Layers2 className="h-4 w-4 text-[#a7e984]" aria-hidden/>{tr("Inventory filters","Inventarfilter")}</div>
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Period","Zeitraum")}</span><select className={control} value={year} onChange={e=>setYear(e.target.value)}><option value="all">{tr("All periods","Alle Zeiträume")}</option>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label>
-        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Facility","Standort")}</span><select className={control} value={facilityId} onChange={e=>setFacilityId(e.target.value)}><option value="all">{tr("All facilities","Alle Standorte")}</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Scope 2 basis","Scope-2-Methode")}</span><select className={control} value={basis} onChange={e=>setBasis(e.target.value as CarbonBasis)}><option value="location_based">{tr("Location-based","Standortbezogen")}</option><option value="market_based">{tr("Market-based","Marktbezogen")}</option><option value="other">{tr("Other methods","Andere Methoden")}</option></select></label>
+        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Period","Zeitraum")}</span><select aria-label={tr("Period","Zeitraum")} className={control} value={year} onChange={e=>setYear(e.target.value)}><option value="all">{tr("All periods","Alle Zeiträume")}</option>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label>
+        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Facility","Standort")}</span><select aria-label={tr("Facility","Standort")} className={control} value={facilityId} onChange={e=>setFacilityId(e.target.value)}><option value="all">{tr("All facilities","Alle Standorte")}</option>{facilities.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+        <label className="space-y-1 text-xs text-[#c4cdc3]"><span>{tr("Scope 2 basis","Scope-2-Methode")}</span><select aria-label={tr("Scope 2 basis","Scope-2-Methode")} className={control} value={basis} onChange={e=>setBasis(e.target.value as CarbonBasis)}><option value="location_based">{tr("Location-based","Standortbezogen")}</option><option value="market_based">{tr("Market-based","Marktbezogen")}</option><option value="other">{tr("Other methods","Andere Methoden")}</option></select></label>
       </div>
       <p className="mt-2 text-xs text-[#aeb9ae]">{tr("Savings and supplier summaries are workspace-wide; inventory reviews follow period and facility, and emissions and electricity also follow Scope 2 basis.","Einsparungen und Lieferanten sind arbeitsbereichsweit; Inventarprüfungen folgen Zeitraum und Standort, Emissionen und Strom zusätzlich der Scope-2-Methode.")}</p>
     </div>

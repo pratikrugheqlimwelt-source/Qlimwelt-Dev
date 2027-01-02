@@ -32,7 +32,8 @@ export function ResourcesContent({activities,facilities,vehicles,initiatives,rep
   const n=new Intl.NumberFormat(locale==="de"?"de-DE":"en-IE",{maximumFractionDigits:1});
   const num=(v:number|null)=>v===null?"—":n.format(v);
   const money=(v:number|null)=>v===null?"—":formatBusinessEuro(v,locale);
-  const [year,setYear]=useState(String(reportingYear));
+  // Match the all-periods live overview; demo retains its configured reporting year.
+  const [year,setYear]=useState(demo?String(reportingYear):"all");
   const [facilityId,setFacility]=useState("all");
   const [method,setMethod]=useState<ElectricityMethod>("location_based");
   const [tariff,setTariff]=useState(demo?"0.20":"");

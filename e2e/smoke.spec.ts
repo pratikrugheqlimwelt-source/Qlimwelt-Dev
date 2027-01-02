@@ -18,7 +18,7 @@ test.describe("Qlimwelt smoke", () => {
 
   test("opportunities preview filters and expands synthetic initiatives without mutation controls", async ({ page }) => {
     await page.goto("/preview-dashboard");
-    await page.getByRole("link", { name: "Opportunities", exact: true }).click();
+    await page.getByRole("link", { name: "Opportunities Beta", exact: true }).click();
     await expect(page).toHaveURL(/\/preview-dashboard\/opportunities$/);
     await expect(page.getByRole("heading", { name: "Savings opportunities" })).toBeVisible();
     await expect(page.getByText("€184,500", { exact: true })).toBeVisible();
@@ -35,7 +35,7 @@ test.describe("Qlimwelt smoke", () => {
 
   test("supplier preview filters and compares without mutation controls", async ({ page }) => {
     await page.goto("/preview-dashboard");
-    await page.getByRole("link", { name: "Suppliers", exact: true }).click();
+    await page.getByRole("link", { name: "Suppliers Beta", exact: true }).click();
     await expect(page).toHaveURL(/\/preview-dashboard\/suppliers$/);
     await expect(page.getByRole("heading", { name: "Supplier intelligence" })).toBeVisible();
     await expect(page.getByText("€92,000", { exact: true })).toBeVisible();
@@ -74,7 +74,7 @@ test.describe("Qlimwelt smoke", () => {
 
   test("risk preview prioritizes record reviews without mutation controls", async ({ page }) => {
     await page.goto("/preview-dashboard");
-    await page.getByRole("link", {name:"Risk monitor",exact:true}).click();
+    await page.getByRole("link", {name:"Risk monitor Beta",exact:true}).click();
     await expect(page).toHaveURL(/\/preview-dashboard\/risk-monitor$/);
     await expect(page.getByRole("heading", {name:"Risk intelligence"})).toBeVisible();
     await expect(page.getByText("Review indicators — not predicted business risk")).toBeVisible();

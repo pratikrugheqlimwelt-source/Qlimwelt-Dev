@@ -36,19 +36,23 @@ export async function POST(request: NextRequest) {
   const auth = await requireCompanyAuth();
   if (!auth.ok) return auth.response;
 
-  const body = (await request.json()) as { name?: string; action?: string; keyId?: string };
+  if (auth.ctx.role !== "admin") return NextResponse.json({ error: "Only workspace administrators may manage API keys." }, { status: 403 });
+  const body = await request.json().catch(() => null) as { name?: string; action?: string; keyId?: string } | null;
+  if (!body || (body.action && !["generate", "create", "revoke"].includes(body.action)) || (body.name !== undefined && (typeof body.name !== "string" || body.name.length > 120))) return NextResponse.json({ error: "Invalid API key request." }, { status: 400 });
   const { supabase, companyId } = auth.ctx;
 
   if (body.action === "revoke") {
     if (!body.keyId) {
       return NextResponse.json({ error: "keyId is required." }, { status: 400 });
     }
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("company_api_keys")
       .update({ revoked_at: new Date().toISOString() })
       .eq("id", body.keyId)
-      .eq("company_id", companyId);
+      .eq("company_id", companyId)
+      .is("revoked_at", null).select("id").maybeSingle();
     if (error) return NextResponse.json({ error: error.message }, { status: 503 });
+    if (!data) return NextResponse.json({ error: "Active API key not found." }, { status: 404 });
     return NextResponse.json({ ok: true });
   }
 

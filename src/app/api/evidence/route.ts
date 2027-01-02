@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
     .from("evidence_files")
     .select("*")
     .eq("company_id", companyId)
+    .not("storage_path", "like", `${companyId}/compliance/%`)
     .order("created_at", { ascending: false })
     .limit(100);
   if (activityId) q = q.eq("activity_id", activityId);

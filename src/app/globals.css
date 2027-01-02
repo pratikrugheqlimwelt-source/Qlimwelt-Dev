@@ -644,3 +644,60 @@ a.decision-secondary:hover, button.decision-secondary:hover {
 .decision-dark .decision-field { background: #151a17; color: #eff4ed; border-color: #3b443c; }
 .decision-dark .decision-field::placeholder { color: #97a39a; }
 .decision-dark .decision-field:focus-visible { outline: 2px solid #82d953; outline-offset: 2px; }
+
+/* Release workspace: a single charcoal/green visual system. Scope to dashboard
+   shells so marketing/login and other independent pages remain unchanged. */
+.qlim-release-shell {
+  --background: 140 9% 10%;
+  --foreground: 110 12% 94%;
+  --card: 140 9% 14%;
+  --card-foreground: 110 12% 94%;
+  --popover: 140 9% 14%;
+  --popover-foreground: 110 12% 94%;
+  --primary: 104 62% 59%;
+  --primary-foreground: 106 35% 10%;
+  --secondary: 140 8% 18%;
+  --secondary-foreground: 110 12% 94%;
+  --muted: 140 8% 17%;
+  --muted-foreground: 125 8% 72%;
+  --accent: 104 47% 28%;
+  --accent-foreground: 110 12% 94%;
+  --brand-dark: 104 56% 70%;
+  --brand-light: 104 28% 18%;
+  --border: 140 7% 24%;
+  --input: 140 7% 29%;
+  --ring: 104 62% 59%;
+  --siemens-surface: 140 8% 15%;
+  --siemens-ink: 110 12% 94%;
+  --radius: 0.75rem;
+}
+.qlim-release-shell :is(.dash-card,.dash-metric-card,.dash-tab-list) {
+  border-color:#343c35;
+  background:linear-gradient(145deg,#222723,#1b201c);
+  box-shadow:inset 0 1px 0 #ffffff06,0 8px 24px #00000020;
+}
+.qlim-release-shell .dash-tab-trigger[data-state="active"] {color:#b5ef86;}
+.qlim-release-shell .dash-pill-green {color:#b5ef86;}
+.release-page-status {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;
+  padding:.75rem 1rem;border:1px solid #39473a;border-radius:.75rem;background:#1d251f;
+}
+.release-badge {
+  display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap;
+  border:1px solid #625137;border-radius:9999px;background:#2e281b;color:#f1cf93;
+  font-size:.6875rem;font-weight:650;line-height:1.1;padding:.3rem .55rem;
+}
+.release-badge-pilot {border-color:#426440;background:#243a24;color:#b5ef86;}
+.release-badge-beta {border-color:#625137;background:#2e281b;color:#f1cf93;}
+.release-badge-beta-testing {border-color:#795e35;background:#3a2a16;color:#ffd390;}
+.release-badge-compact {font-size:.5625rem;padding:.22rem .35rem;}
+.release-roadmap-link {
+  display:flex;align-items:flex-start;gap:.75rem;padding:.85rem;border:1px solid #3d473e;
+  border-radius:.75rem;background:#202923;transition:border-color 150ms,background 150ms;
+}
+.release-roadmap-link:hover {background:#28362a;border-color:#82d653;}
+.release-roadmap-link:focus-visible {outline:2px solid #9be476;outline-offset:2px;}
+/* On compact navigation, status remains readable without horizontal scrolling. */
+@media (max-width: 420px) {
+  .qlim-release-shell .decision-nav .release-badge-compact {font-size:.53rem;}
+}

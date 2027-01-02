@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { complianceDashboardSeed } from "@/data/compliance-data";
-
-/** Regulatory updates feed (placeholder). */
+import { requireCompanyAuth } from "@/lib/export/auth";
+export const dynamic = "force-dynamic";
 export async function GET() {
-  return NextResponse.json({ regulations: complianceDashboardSeed.regulations });
+  const auth = await requireCompanyAuth();
+  if (!auth.ok) return auth.response;
+  return NextResponse.json({ regulations: [], available: false, message: "No verified regulatory update feed is configured." }, { headers: { "Cache-Control": "private, no-store" } });
 }

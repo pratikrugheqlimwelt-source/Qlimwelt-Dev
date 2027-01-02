@@ -196,3 +196,14 @@ export function sumByScope(activities: EmissionActivity[]): Record<string, numbe
   }
   return result;
 }
+
+/** Select exactly one Scope 2 reporting basis; alternative records must never be added together. */
+export type ReportScope2Basis = "location_based" | "market_based" | "other";
+export function parseReportScope2Basis(value: unknown): ReportScope2Basis | null {
+  if (value === null || value === undefined) return "location_based";
+  return value === "location_based" || value === "market_based" || value === "other" ? value : null;
+}
+export function selectReportScope2Basis(activities: EmissionActivity[], basis: ReportScope2Basis) {
+  const selected = activities.filter(a => a.scope !== "scope2" || (basis === "other" ? a.method !== "location_based" && a.method !== "market_based" : a.method === basis));
+  return { selected, excludedScope2ActivityCount: activities.length - selected.length };
+}

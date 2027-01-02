@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { isIsolatedPreview } from "@/lib/preview-database";
 import { demoRequestSchema } from "@/lib/demo-request-schema";
 
 const DEFAULT_INBOX = "pratikrughe.qlimwelt@gmail.com";
@@ -35,6 +36,7 @@ function buildEmailHtml(data: {
 }
 
 export async function POST(request: Request) {
+  if (isIsolatedPreview()) return NextResponse.json({ error: "Demo email delivery is disabled in isolated staging." }, { status: 403 });
   const apiKey = process.env.RESEND_API_KEY;
   const to = process.env.DEMO_REQUEST_EMAIL ?? DEFAULT_INBOX;
 

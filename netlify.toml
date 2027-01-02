@@ -1,0 +1,11 @@
+# Netlify deployment is staging-only. Do not deploy main or configure production credentials.
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "24"
+  QLIMWELT_NETLIFY_STAGING = "1"
+
+# The operator must separately approve and enable the exact staging project in the
+# Netlify dashboard. Absent that input the Next.js build fails closed at runtime.

@@ -1,4 +1,4 @@
-import { activityToCalculation, dataQualityScore } from "@/lib/calculations/engine";
+import { activityToCalculation } from "@/lib/calculations/engine";
 import type { EmissionActivity } from "@/types/carbon";
 import type {
   ComplianceDashboardPayload,
@@ -25,33 +25,19 @@ export type LiveComplianceSignals = {
 };
 
 function scoreActivity(a: EmissionActivity) {
-  return dataQualityScore({
-    completeness: a.dataQualityScore,
-    recency: 85,
-    factorQuality: a.emissionFactorYear >= 2024 ? 90 : 60,
-    methodQuality: a.method === "spend_based" ? 40 : 85,
-    evidence: a.evidenceStatus === "verified" ? 100 : a.evidenceStatus === "uploaded" ? 70 : 30,
-    verification: a.evidenceStatus === "verified" ? 100 : 0,
-  });
+  const score = Math.max(0, Math.min(100, Number.isFinite(a.dataQualityScore) ? a.dataQualityScore : 0));
+  return { score, label: score >= 85 ? "high" : score >= 70 ? "good" : score >= 40 ? "moderate" : "low" };
 }
 
 function hasScopeEmissions(activities: EmissionActivity[], scope: EmissionActivity["scope"]) {
-  return activities.some((a) => a.scope === scope && activityToCalculation(a).emissionsTCO2e > 0);
+  return activities.some((a) => a.scope === scope && Number.isFinite(activityToCalculation(a).emissionsTCO2e));
 }
 
-const FALLBACK_SEED_TITLES = [
-  "Organizational Boundary Defined",
-  "Reporting Period Configured",
-  "Climate Risk Assessment Missing",
-  "Organisationsgrenze definiert",
-  "Berichtszeitraum konfiguriert",
-  "Klimarisikobewertung fehlt",
-];
 
 /** Derive compliance readiness signals from live inventory (reuse DQ engine). */
 export function computeLiveComplianceSignals(
   activities: EmissionActivity[],
-  seed: ComplianceDashboardPayload,
+  _seed: ComplianceDashboardPayload,
   t: TranslateFn = (k) => k
 ): LiveComplianceSignals {
   const hasScope1 = hasScopeEmissions(activities, "scope1");
@@ -64,7 +50,7 @@ export function computeLiveComplianceSignals(
     : 0;
 
   const missingEvidenceCount = activities.filter(
-    (a) => a.evidenceStatus === "none" || a.evidenceStatus === "pending"
+    (a) => a.evidenceStatus !== "verified" && a.evidenceStatus !== "uploaded"
   ).length;
 
   const lowQualityCount = scores.filter((s) => s.label === "low" || s.label === "moderate").length;
@@ -75,7 +61,7 @@ export function computeLiveComplianceSignals(
   const openIssues =
     missingEvidenceCount +
     lowQualityCount +
-    (hasScope3 ? 0 : 1) +
+    (3 - Number(hasScope1) - Number(hasScope2) - Number(hasScope3)) +
     (spendBasedScope3 > 0 ? Math.min(5, Math.ceil(spendBasedScope3 / 3)) : 0);
 
   const scopeCoverage =
@@ -95,9 +81,7 @@ export function computeLiveComplianceSignals(
     scopeCoverage * 0.35 + avgDataQuality * 0.4 + evidenceCoverage * 0.25
   );
 
-  const seedScore = seed.overview.overallCompliance;
-  const overallCompliance =
-    activities.length === 0 ? seedScore : Math.round(liveScore * 0.65 + seedScore * 0.35);
+  const overallCompliance = liveScore;
 
   const readinessScore = overallCompliance;
   const auditRisk: LiveComplianceSignals["auditRisk"] =
@@ -128,10 +112,10 @@ export function computeLiveComplianceSignals(
     {
       id: "live-v4",
       label:
-        missingEvidenceCount === 0
+        activities.length === 0 ? t("compliancePage.workspaceNoInventory") : missingEvidenceCount === 0
           ? t("compliancePage.liveValEvidenceOk")
           : t("compliancePage.liveValEvidenceMissing", { count: missingEvidenceCount }),
-      status: missingEvidenceCount === 0 ? "pass" : "warn",
+      status: activities.length > 0 && missingEvidenceCount === 0 ? "pass" : "warn",
     },
   ];
 
@@ -183,7 +167,7 @@ export function computeLiveComplianceSignals(
       frameworkId: "csrd",
       title: t("compliancePage.livePcEvidenceTitle"),
       status:
-        missingEvidenceCount === 0
+        activities.length > 0 && missingEvidenceCount === 0
           ? "complete"
           : missingEvidenceCount > 10
             ? "missing"
@@ -195,33 +179,22 @@ export function computeLiveComplianceSignals(
         total: activities.length,
       }),
     },
-    ...seed.progressChecklist.filter((r) => FALLBACK_SEED_TITLES.includes(r.title)),
   ];
 
-  const gapHint = !hasScope3
+  const gapHint = activities.length === 0 ? t("compliancePage.workspaceNoInventory") : !hasScope3
     ? t("compliancePage.liveGapScope3")
     : missingEvidenceCount > 0
       ? t("compliancePage.liveGapEvidence")
       : spendBasedScope3 > 0
         ? t("compliancePage.liveGapSupplier")
-        : t("compliancePage.liveGapClimate");
+        : t("compliancePage.workspaceReview");
 
-  const lift = Math.max(3, Math.min(12, 100 - overallCompliance));
-
-  const aiInsight = t("compliancePage.liveAiInsight", {
-    pct: overallCompliance,
-    dq: avgDataQuality.toFixed(0),
-    gap: gapHint,
-    lift,
-  });
+  const aiInsight = t("compliancePage.workspaceInsight", { pct: overallCompliance, dq: avgDataQuality.toFixed(0), gap: gapHint, count: activities.length });
 
   return {
     overallCompliance,
-    openIssues: Math.max(
-      openIssues,
-      seed.overview.openIssues > 0 && activities.length === 0 ? seed.overview.openIssues : openIssues
-    ),
-    upcomingDeadlines: seed.overview.upcomingDeadlines,
+    openIssues,
+    upcomingDeadlines: 0,
     readinessScore,
     auditRisk,
     validationItems,
@@ -248,8 +221,15 @@ export function mergeComplianceWithLive(
       ...seed.overview,
       overallCompliance: live.overallCompliance,
       openIssues: live.openIssues,
-      frameworksActive: seed.frameworks.filter((f) => f.completion > 0).length,
+      frameworksActive: seed.frameworks.length,
+      upcomingDeadlines: 0,
     },
+    frameworks: seed.frameworks.map(f => ({ ...f, overview: f.description, completion: 0, status: "not_assessed" as const, updatedAt: "—",
+      missingData: [], recommendedActions: [], estimatedTimeToComplete: "—",
+      requirements: f.requirements.map(r => ({ ...r, status: "not_assessed" as const, detail: undefined })),
+    })),
+    evidence: [], auditLog: [], regulations: [],
+    exports: seed.exports.map(e => ({...e, description: t("compliancePage.workspaceReportDescription")})),
     progressChecklist: live.progressChecklist,
     validation: {
       readinessScore: live.readinessScore,

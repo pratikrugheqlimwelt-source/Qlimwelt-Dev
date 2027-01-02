@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Logo } from "@/components/marketing/logo";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { StagingEmailSignIn } from "@/components/auth/StagingEmailSignIn";
 import { PublicOnlyRoute } from "@/components/auth/PublicOnlyRoute";
 import { LanguageToggle } from "@/components/i18n/language-toggle";
 import { useT } from "@/components/i18n/locale-provider";
@@ -55,7 +56,10 @@ export default function LoginPage() {
               <p role="status">Live sign-in is paused in this preview until an isolated staging database is configured.</p>
               <Link className="font-semibold underline" href="/preview-dashboard">Open read-only dashboard preview</Link>
             </div>
-          ) : <GoogleSignInButton redirectTo={redirect} />}
+          ) : <>
+            <GoogleSignInButton redirectTo={redirect} />
+            <StagingEmailSignIn redirectTo={redirect} />
+          </>}
 
           <p className="text-center text-xs leading-relaxed text-muted-foreground">
             {t("login.privacy")}
