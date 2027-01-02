@@ -58,7 +58,7 @@ reset role;
 
 -- Additional launch gate: exercise exposed privileged RPC boundaries in
 -- disposable PostgreSQL. This fixture does not use hosted identities or data.
-do $
+do $phase21$
 declare sig text;
 begin
   foreach sig in array array[
@@ -77,7 +77,7 @@ begin
      has_schema_privilege('authenticated', 'public', 'CREATE') then
     raise exception 'Untrusted API role can create objects in public schema';
   end if;
-end $;
+end $phase21$;
 
 insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values
  ('a1000000-0000-4000-8000-000000000005','phase21-rpc-outsider@example.invalid',now(),'{}'),
@@ -90,7 +90,7 @@ values ('a2000000-0000-4000-8000-000000000002',
 set local role authenticated;
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000005',true);
 select set_config('request.jwt.claims','{"sub":"a1000000-0000-4000-8000-000000000005","email":"phase21-rpc-outsider@example.invalid","role":"authenticated"}',true);
-do $
+do $phase21$
 begin
   if public.is_company_member('a2000000-0000-4000-8000-000000000002') or
      public.is_company_admin('a2000000-0000-4000-8000-000000000002') or
@@ -104,11 +104,11 @@ begin
   if (public.accept_team_invite()->>'accepted')::boolean is distinct from false then
     raise exception 'Unrelated identity accepted an invitation';
   end if;
-end $;
+end $phase21$;
 
 select set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000006',true);
 select set_config('request.jwt.claims','{"sub":"a1000000-0000-4000-8000-000000000006","email":"phase21-rpc-invitee@example.invalid","role":"authenticated"}',true);
-do $
+do $phase21$
 declare result jsonb;
 begin
   if (select count(*) from public.list_company_invites('a2000000-0000-4000-8000-000000000002')) <> 1 then
@@ -128,7 +128,7 @@ begin
   if (public.accept_team_invite()->>'accepted')::boolean is distinct from false then
     raise exception 'Previously accepted invitation was accepted again';
   end if;
-end $;
+end $phase21$;
 
 reset role;
 select 'PASS: role, tenant and privileged RPC fixture checks' as phase10_result;
