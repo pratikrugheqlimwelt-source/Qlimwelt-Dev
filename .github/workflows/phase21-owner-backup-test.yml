@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/phase21-owner-backup.py'
       - 'scripts/test-phase21-owner-backup.py'
+      - 'scripts/test-phase21-restore-fixture.py'
       - '.github/workflows/phase21-owner-backup-test.yml'
 permissions:
   contents: read
@@ -14,7 +15,7 @@ concurrency:
 jobs:
   capture:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,8 +76,23 @@ jobs:
           assert len(list(out.glob("*.qlimbak")))==1
           print("PASS: real disposable database dump, recovery schema, private object bytes, encrypted archive verification")
           PY
+      - name: Start a second, empty disposable Supabase target
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase stop --no-backup
+          mkdir -p "$RUNNER_TEMP/phase21-restore-instance"
+          cd "$RUNNER_TEMP/phase21-restore-instance"
+          supabase init
+          supabase start > "$RUNNER_TEMP/phase21-restore-start.log"
+          supabase status -o json > "$RUNNER_TEMP/phase21-restore-status.json"
+      - name: Independently replay encrypted synthetic backup and verify recovered data
+        run: python scripts/test-phase21-restore-fixture.py
       - name: Clean disposable fixture
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/owner-backup-fixture"
+          if [ -f "$RUNNER_TEMP/phase21-restore-instance/supabase/config.toml" ]; then
+            (cd "$RUNNER_TEMP/phase21-restore-instance" && supabase stop --no-backup)
+          fi
           supabase stop --no-backup

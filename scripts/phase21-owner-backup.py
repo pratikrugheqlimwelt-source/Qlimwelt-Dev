@@ -315,6 +315,7 @@ def main():
     args=parser.parse_args()
     root=private_dir(args.output_dir)
     if args.verify_archive:
+        must(sys.stdin.isatty() and sys.stderr.isatty(),"Run verification in a private interactive terminal")
         archive=args.verify_archive.expanduser().resolve()
         must(archive.is_file() and archive.parent==root,"Archive must be inside the confirmed private encrypted output directory")
         must(input("Type ENCRYPTED-LOCAL to confirm this destination is owner-controlled encrypted local storage: ")=="ENCRYPTED-LOCAL","Cancelled")
@@ -339,6 +340,7 @@ def main():
         url,key,phrase=(os.environ["QLIMWELT_FIXTURE_DB_URL"],os.environ["QLIMWELT_FIXTURE_STORAGE_KEY"],os.environ["QLIMWELT_FIXTURE_PASSPHRASE"])
         base="http://127.0.0.1:54321"
     else:
+        must(sys.stdin.isatty() and sys.stderr.isatty(),"Run capture in a private interactive terminal")
         confirm=input("Confirm this is the approved Qlimwelt STAGING project, builds remain locked, writes are paused, and the destination is encrypted local storage. Type QLIMWELT-STAGING: ")
         must(confirm=="QLIMWELT-STAGING","Cancelled without contacting any database")
         url=getpass.getpass("Staging database connection URL (not displayed): ")
