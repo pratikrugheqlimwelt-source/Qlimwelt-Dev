@@ -1,0 +1,82 @@
+name: Phase 21 synthetic owner backup test
+on:
+  push:
+    branches: [feature/phase-21-pilot-acceptance]
+    paths:
+      - 'scripts/phase21-owner-backup.py'
+      - 'scripts/test-phase21-owner-backup.py'
+      - '.github/workflows/phase21-owner-backup-test.yml'
+permissions:
+  contents: read
+concurrency:
+  group: phase21-backup-fixture-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned cryptography dependency
+        run: python -m pip install cryptography==50.0.0
+      - name: Verify target restrictions, COPY validation, encryption and tamper detection
+        run: python scripts/test-phase21-owner-backup.py
+      - uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf
+        with:
+          version: '3.8.0'
+      - name: Start disposable database (no cloud credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_SERVICE_ROLE_KEY
+          test ! -f supabase/config.toml && supabase init
+          supabase start > "$RUNNER_TEMP/phase21-backup-start.log"
+          supabase status -o json > "$RUNNER_TEMP/phase21-backup-status.json"
+      - name: Seed synthetic data and private evidence, create and verify encrypted archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t dbs < <(docker ps --filter 'name=supabase_db_' --format '{{.Names}}')
+          test "${#dbs[@]}" = 1
+          docker exec -i "${dbs[0]}" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public.phase21_backup_fixture(id integer primary key, note text);
+          ALTER TABLE public.phase21_backup_fixture ENABLE ROW LEVEL SECURITY;
+          INSERT INTO public.phase21_backup_fixture VALUES(1,E'synthetic\nrow'),(2,'second synthetic row');
+          CREATE SCHEMA qlimwelt_phase11_recovery;
+          CREATE TABLE qlimwelt_phase11_recovery.fixture_note(id integer primary key, note text);
+          INSERT INTO qlimwelt_phase11_recovery.fixture_note VALUES(1,'synthetic recovery record');
+          SQL
+          python - <<'PY'
+          import json,os,subprocess,urllib.request,urllib.parse
+          from pathlib import Path
+          status=json.loads((Path(os.environ["RUNNER_TEMP"])/"phase21-backup-status.json").read_text())
+          api=urllib.parse.urlsplit(status["API_URL"]);db=urllib.parse.urlsplit(status["DB_URL"])
+          assert api.hostname in ("127.0.0.1","localhost") and api.scheme=="http" and api.port==54321
+          assert db.hostname in ("127.0.0.1","localhost") and db.port==54322
+          key=status["SERVICE_ROLE_KEY"]
+          headers={"apikey":key,"Authorization":"Bearer "+key}
+          data=json.dumps({"email":"backup-fixture@example.invalid","password":"Synthetic-Only-Long-Password-123!","email_confirm":True}).encode()
+          with urllib.request.urlopen(urllib.request.Request(api.geturl()+"/auth/v1/admin/users",data=data,
+                 headers={**headers,"Content-Type":"application/json"},method="POST"),timeout=30) as response:
+              assert response.status in (200,201)
+          with urllib.request.urlopen(urllib.request.Request(api.geturl()+"/storage/v1/object/evidence/fixture%20folder/sample.txt",
+                 data=b"synthetic backup evidence\x00\xff",headers={**headers,"Content-Type":"application/octet-stream"},method="POST"),timeout=30) as response:
+              assert response.status in (200,201)
+          out=Path(os.environ["RUNNER_TEMP"])/"owner-backup-fixture"
+          out.mkdir(mode=0o700)
+          env={**os.environ,"QLIMWELT_FIXTURE_DB_URL":status["DB_URL"],"QLIMWELT_FIXTURE_STORAGE_KEY":key,
+               "QLIMWELT_FIXTURE_PASSPHRASE":"synthetic fixture encryption phrase only"}
+          subprocess.run(["python","scripts/phase21-owner-backup.py","--fixture","--output-dir",str(out)],env=env,check=True)
+          assert len(list(out.glob("*.qlimbak")))==1
+          print("PASS: real disposable database dump, recovery schema, private object bytes, encrypted archive verification")
+          PY
+      - name: Clean disposable fixture
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/owner-backup-fixture"
+          supabase stop --no-backup
