@@ -31,6 +31,8 @@ import {
   ShieldAlert,
   Package,
 } from "lucide-react";
+import { releaseForPath } from "@/lib/release-status";
+import { ReleaseBadge, ReleasePageStatus, ReleaseRoadmap } from "@/components/dashboard/shared/release-status";
 import { DashboardBrand } from "@/components/dashboard/shell/dashboard-brand";
 import { cn } from "@/lib/utils";
 import { CalculationDrawer } from "@/components/dashboard/shared/calculation-drawer";
@@ -205,7 +207,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className={cn("dash-root decision-shell min-h-screen", (isActive("/dashboard/overview") || isActive("/dashboard/reduction-planner") || isActive("/dashboard/action-plans") || isActive("/dashboard/suppliers") || isActive("/dashboard/resources") || isActive("/dashboard/risk-monitor") || isActive("/dashboard/data-quality") || isActive("/dashboard/carbon-reporting") || isActive("/dashboard/data-collection") || isActive("/dashboard/connected-systems") || isActive("/dashboard/climate-intelligence") || pathname==="/dashboard/emissions" || pathname==="/dashboard/reports") && "decision-dark")}>
+    <div className="dash-root decision-shell decision-dark qlim-release-shell min-h-screen">
       {mobileOpen && (
         <button
           type="button"
@@ -287,10 +289,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
                           collapsed && "justify-center"
                         )}
                         title={collapsed ? label : undefined}
-                        aria-label={collapsed ? label : undefined}
+                        aria-label={collapsed ? label + " · " + releaseForPath(href).status.replace("-", " ") : undefined}
                       >
                         <NavIcon icon={Icon} active={Boolean(active)} />
-                        {!collapsed && <span className="min-w-0">{label}</span>}
+                        {!collapsed && <span className="min-w-0 flex-1">{label}</span>}
+                        {!collapsed && releaseForPath(href).status !== "pilot" && <ReleaseBadge status={releaseForPath(href).status} compact/>}
                       </Link>
                     );
                   })}
@@ -496,7 +499,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               {t("common.localDataBanner")}
             </div>
           )}
-          <div className="mx-auto max-w-[1600px]">{children}</div>
+          <div className="mx-auto max-w-[1600px] space-y-4">
+            <ReleasePageStatus pathname={pathname ?? "/dashboard"}/>
+            {children}
+            {pathname === "/dashboard/overview" && <ReleaseRoadmap/>}
+          </div>
         </main>
       </div>
 

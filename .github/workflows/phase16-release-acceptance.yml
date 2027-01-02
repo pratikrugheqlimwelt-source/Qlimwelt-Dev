@@ -2,7 +2,7 @@ name: Staging release acceptance (disposable database)
 
 on:
   push:
-    branches: [feature/phase-11-cloud-staging, feature/phase-19a-netlify-pilot]
+    branches: [feature/phase-11-cloud-staging, feature/phase-19a-netlify-pilot, feature/phase-20-release-preparation]
 
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: node scripts/test-release-status.mjs
       - run: node --experimental-vm-modules scripts/test-compliance-storage.mjs
       - run: node --experimental-vm-modules scripts/test-phase19a-mail-guard.mjs
       - name: Run existing calculation, compliance-adjacent, product and decision regression suites
