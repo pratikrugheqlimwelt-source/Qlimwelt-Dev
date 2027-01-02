@@ -6,6 +6,8 @@ on:
       - 'scripts/phase21-owner-backup.py'
       - 'scripts/test-phase21-owner-backup.py'
       - 'scripts/test-phase21-restore-fixture.py'
+      - 'supabase/tests/phase10_workspace_rls.sql'
+      - 'supabase/migrations/**'
       - '.github/workflows/phase21-owner-backup-test.yml'
 permissions:
   contents: read
