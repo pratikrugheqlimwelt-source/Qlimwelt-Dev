@@ -1,0 +1,42 @@
+name: Phase 21 disposable schema reconciliation
+on:
+  push:
+    branches: [feature/phase-21-pilot-acceptance]
+permissions:
+  contents: read
+concurrency:
+  group: phase21-schema-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@3c2f5e2ae34c34e428e8e206e2c4d21fa2d20fbf # v2.1.1
+        with:
+          version: '3.8.0'
+      - name: Initialize disposable local database only
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_SERVICE_ROLE_KEY
+          test ! -f supabase/config.toml && supabase init
+          supabase start > "$RUNNER_TEMP/phase21-start.log"
+      - name: Capture metadata fingerprints and validate database permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t dbs < <(docker ps --filter 'name=supabase_db_' --format '{{.Names}}')
+          test "${#dbs[@]}" = 1
+          db="${dbs[0]}"
+          count=$(docker exec "$db" psql -X -At -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'select count(*) from supabase_migrations.schema_migrations')
+          test "$count" = 16
+          echo "Migration count: $count"
+          docker exec -i "$db" psql -X -At -F '|' -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase21_schema_fingerprint.sql
+          docker exec -i "$db" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/phase10_workspace_rls.sql
+      - name: Stop disposable database
+        if: always()
+        run: supabase stop --no-backup
