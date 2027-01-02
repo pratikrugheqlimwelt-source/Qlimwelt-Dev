@@ -678,8 +678,6 @@ a.decision-secondary:hover, button.decision-secondary:hover {
 }
 .qlim-release-shell .dash-tab-trigger[data-state="active"] {color:#b5ef86;}
 .qlim-release-shell .dash-pill-green {color:#b5ef86;}
-/* Light semantic status chips retain dark text; neutral panels use tokens. */
-.qlim-release-shell .dash-root .text-foreground {color:hsl(var(--foreground));}
 .release-page-status {
   display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;
   padding:.75rem 1rem;border:1px solid #39473a;border-radius:.75rem;background:#1d251f;

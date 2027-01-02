@@ -26,6 +26,10 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: node scripts/test-release-status.mjs
+      - name: Build deployable locked staging app
+        run: npm run build
+        env:
+          QLIMWELT_NETLIFY_STAGING: "1"
       - run: node --experimental-vm-modules scripts/test-compliance-storage.mjs
       - run: node --experimental-vm-modules scripts/test-phase19a-mail-guard.mjs
       - name: Run existing calculation, compliance-adjacent, product and decision regression suites
